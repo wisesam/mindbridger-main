@@ -1367,12 +1367,12 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   /* Large, high-contrast Close × button at the upper-right, like the PDF viewer. */
   #bilingualReaderModal .mb-reader-close { flex:none; display:inline-flex; align-items:center; justify-content:center;
     gap:10px; white-space:nowrap; min-width:138px; min-height:52px; padding:10px 22px;
-    border:2px solid #b91c1c; border-radius:10px; background:#dc2626;
+    border:2px solid #81864a; border-radius:10px; background:#81864a;
     color:white; font-size:1.08rem; line-height:1.2; font-weight:700; cursor:pointer;
-    box-shadow:0 2px 6px rgba(127,29,29,.18); }
+    box-shadow:0 2px 6px rgba(128,128,0,.18); }
   #bilingualReaderModal .mb-reader-close .close-x { font-size:1.5rem; line-height:1; font-weight:800; }
-  #bilingualReaderModal .mb-reader-close:hover { background:#b91c1c; border-color:#991b1b; color:white; }
-  #bilingualReaderModal .mb-reader-close:active { background:#991b1b; }
+  #bilingualReaderModal .mb-reader-close:hover { background:#81864a; border-color:#991b1b; color:white; }
+  #bilingualReaderModal .mb-reader-close:active { background:#81864a; }
   #bilingualReaderModal .mb-reader-close:focus-visible { outline:3px solid #3b82f6; outline-offset:3px; }
   #bilingualReaderModal .mb-reader-scroll { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
   #bilingualReaderModal .mb-reader-main { max-width:980px; padding:8px 18px 45px; margin:0 auto; }

@@ -84,7 +84,13 @@ class RootController extends Controller {
                 
                 // Show books on Carousel
                 //$books_raw=Book::where('inst',$_SESSION['lib_inst'])->whereNotNull('cover_image')->orderBy('id','desc')->take(100)->get();      
-                $books_raw=Book::where('inst',session('lib_inst'))->orderBy('id','desc')->take(100)->get();      
+                $books_raw = Book::where('inst', session('lib_inst'))
+                    ->where(function ($query) {
+                        $query->where('hide_yn', '<>', 'Y');
+                    })
+                    ->orderBy('id', 'desc')
+                    ->take(100)
+                    ->get();  
                 
                 // Randomize the order
                 $books=array();
@@ -118,7 +124,9 @@ class RootController extends Controller {
             $this::register_extra_session();
 
             // Show books on Carousel
-            $books_raw=Book::where('inst',session('lib_inst'))->whereNotNull('cover_image')->orderBy('id','desc')->take(100)->get();      
+            $books_raw=Book::where('inst',session('lib_inst'))->where(function ($query) {
+                        $query->where('hide_yn', '<>', 'Y');
+                    })->whereNotNull('cover_image')->orderBy('id','desc')->take(100)->get();      
             
             // Randomize the order
             $books=array();
