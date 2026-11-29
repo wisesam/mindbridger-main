@@ -303,10 +303,12 @@
         .mb-public {padding:clamp(16px,3vw,38px) 0 24px;background:#f4f7fb;color:#18324f;}
         .mb-public .container {margin-top:0;}
         /* Public language switcher: visible before reading the welcome message. */
-        .mb-public-language {display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:10px 16px;margin:0 auto 20px;padding:12px 16px;border:1px solid #dfe8f1;border-radius:14px;background:#fff;}
-        .mb-public-language label {display:flex;align-items:center;gap:8px;margin:0;color:#18324f;font-weight:600;}
-        .mb-public-language-control {width:340px;max-width:100%;min-width:0;}
-        .mb-public-language-control select {width:100%;max-width:100%;height:auto;min-height:44px;padding:.55rem .75rem;font-size:1rem;border:1px solid #b9c9da;border-radius:8px;background-color:#fff;color:#18324f;}
+        .mb-public-language {display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:12px 18px;margin:0 auto 20px;padding:18px 20px;border:1px solid #afc6e4;border-radius:14px;background:#e8f0fa;box-shadow:0 3px 10px rgba(16,46,80,.06);}
+        .mb-public-language label {display:flex;align-items:center;gap:8px;margin:0;color:#183e6b;font-weight:700;font-size:1.05rem;}
+        .mb-public-language label svg {width:38px;height:38px;padding:9px;border-radius:50%;background:#2457a7;color:#fff;flex-shrink:0;}
+        .mb-public-language-control {width:380px;max-width:100%;min-width:0;}
+        .mb-public-language-control select {width:100%;max-width:100%;height:auto;min-height:44px;padding:.55rem .75rem;font-size:1rem;border:2px solid #709acb;border-radius:8px;background-color:#fff;color:#18324f;box-shadow:none;}
+        .mb-public-language-control select:focus {outline:2px solid #2457a7;outline-offset:3px;box-shadow:none;}
         @media(max-width:575.98px) {.mb-public-language-control {width:100%;} .mb-public-language {gap:8px;}}
 
         .mb-public-hero {position:relative;overflow:hidden;isolation:isolate;border-radius:24px;padding:clamp(24px,5vw,64px);background:linear-gradient(120deg,#102e50,#194e78 70%,#176e83);color:#fff;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:24px;box-shadow:0 12px 35px rgba(16,46,80,.16);}
@@ -372,7 +374,7 @@
                 <div class="mb-public-language">
                     <label for="mb-home-language">
                         <svg class="mb-public-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
-                        {{ __('Language') }}
+                        {{ __('Choose your language') }}
                     </label>
                     <div class="mb-public-language-control" id="mb-home-language-control" data-locale-base="{{ $mbBase }}/locale/">
                         <?php
