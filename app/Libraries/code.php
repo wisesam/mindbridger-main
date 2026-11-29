@@ -60,7 +60,7 @@ function print_lang($field_name = 'lang', $c = 'en', $fevent = null)
         ->where('inst', 1)
         ->where('use_yn', 'Y')
         ->whereNotNull('ccode')
-        ->orderBy('priority')
+        ->orderByDesc('priority')
         ->orderBy('name')
         ->get(['ccode', 'name']);
 
