@@ -175,7 +175,12 @@ class Book extends Model
         $inst = session('lib_inst') ?: (config('app.multi_inst') ? null : config('app.inst', 1));
         if (!$inst || (string) $this->inst !== (string) $inst) return false;
         if ($user && (string) $user->inst !== (string) $inst) return false;
-        if ($this->hide_yn === 'Y') return $user && $user->canManageBook($this);
+        // Viewing an owned hidden book does not require publishing permission.
+        // Editing and deleting remain governed by User::canManageBook().
+        if ($this->hide_yn === 'Y') {
+            return $user !== null
+                && ($user->isAdmin() || $this->isUploadedBy($user));
+        }
         return $user !== null || $this->hide_from_guest_yn !== 'Y';
     }
 
