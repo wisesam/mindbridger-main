@@ -101,38 +101,25 @@
 </style>
 <div class="carousel carousel-showmanymoveone"  id="carousel123">
 	<div class="carousel-inner">
-    <?PHP
-      if(isset($books)) {
-        $cnt=1;
-        foreach($books as $b){
-			if($cnt++==1) $active_txt="active";
-			else $active_txt=null;
-
-			$bookUrl=config('app.url','/wlibrary')."/book/".$b->id;
-			$imgUrl=config('app.url','/wlibrary')."/storage/cover_images/".$_SESSION['lib_inst']."/".$b->cover_image;
-			$imgAlt=$b->title." ($b->author)";
-			  
-			$bookTxt=$b->title." ($b->author)"; // to be displayed below the book image if there is a cover image
-			if(mb_strlen($bookTxt)>40) $bookTxt=mb_substr($bookTxt,0,38)."..";
-			  
-			if($b->cover_image) { // cover image exists 
-				$cover_img_tag="<img src='$imgUrl' class='' width='200px' height='300px' alt=\"$imgAlt\">
-				<span style='display:block;width:auto;'>$bookTxt</span>";
-			}
-			else { // no cover image
-				$cover_img_tag="<div class='' style='max-width:200px;max-height:300px;border:solid #EEE 1px;'>$imgAlt</div>";
-			}
-			
-			echo "<div class='item $active_txt img-fluid'>
-					  <div class='col-xs-12 col-sm3-6 col-md3-3'><center>
-						<a href='$bookUrl'>
-						{$cover_img_tag}	
-						</center></a></div>
-				</div>";
-
-        }
-      }
-    ?>
+    @foreach ($books ?? [] as $b)
+        @php
+            $bookUrl = route('book.show', ['book' => $b->id]);
+            if (!Auth::check() && $b->e_res_af_login_yn === 'Y') {
+                $bookUrl = route('login', ['return_to' => $bookUrl]);
+            }
+            $imgUrl = asset('storage/cover_images/' . $b->inst . '/' . $b->cover_image);
+            $imgAlt = $b->title . ' (' . $b->author . ')';
+            $bookTxt = mb_strlen($imgAlt) > 40 ? mb_substr($imgAlt, 0, 38) . '..' : $imgAlt;
+        @endphp
+        <div class="item {{ $loop->first ? 'active' : '' }} img-fluid">
+            <div class="col-xs-12 col-sm3-6 col-md3-3"><center>
+                <a href="{{ $bookUrl }}">
+                    <img src="{{ $imgUrl }}" width="200" height="300" alt="{{ $imgAlt }}">
+                    <span style="display:block;width:auto;">{{ $bookTxt }}</span>
+                </a>
+            </center></div>
+        </div>
+    @endforeach
 	
 	</div>
 	<a class="left carousel-control" href="#carousel123" data-slide="prev"><i class="glyphicon glyphicon-chevron-left"></i></a>
@@ -148,7 +135,7 @@
   $('.carousel-showmanymoveone .item').each(function(){
     var itemToClone = $(this);
 
-    for (var i=1;i<4;i++) {
+    for (var i=1;i<Math.min(4, $(this).siblings().length + 1);i++) {
       itemToClone = itemToClone.next();
 
       // wrap around if at end of item collection

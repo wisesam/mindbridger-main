@@ -257,6 +257,7 @@ class User extends Authenticatable
         return DB::table('code_c_utype')
             ->where('inst', $this->inst)
             ->where('c_lang', 10)
+            ->where('w2_utype', $this->utype)
             ->where('create_yn', 'Y')
             ->orderBy('code')
             ->first(['disk_quota']);

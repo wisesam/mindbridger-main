@@ -64,7 +64,9 @@ class LoginController extends Controller
          if ($u && Hash::check($request->get('password'), $u->password)) {
             // Password is correct
             // Login the user manually (optional if not using Laravel auth)
-            Auth::login($u); 
+            Auth::login($u);
+            $request->session()->regenerate();
+            unset($_SESSION['wlibrary_admin']); 
             session(['wlibrary_admin' => $u->isAdmin()]); // being used?
             session(['lib_inst' => $u->inst]); // being used?   
             session(['uid' => $u->id]);   
@@ -100,6 +102,10 @@ class LoginController extends Controller
 
     function logout() { // Added by Sam
         Auth::logout();
+        unset($_SESSION['uid'], $_SESSION['wlibrary_admin']);
+        session()->forget('uid');
+        request()->session()->invalidate();
+        request()->session()->regenerateToken();
         session()->forget('wlibrary_admin'); // Disable unauthorized admin access
         session()->forget('app.root');  // used in progress_up.php for e-resource upload. Disable unauthorized access
         session()->forget('app.root2');  // used in progress_up.php for e-resource upload. Disable unauthorized access

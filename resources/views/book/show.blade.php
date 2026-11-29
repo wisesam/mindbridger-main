@@ -13,6 +13,7 @@
 	$isAdmin = (Auth::check() && Auth::user()->isAdmin()) ? true : false;
     $canManageBook = Auth::check() && Auth::user()->canManageBook($book);
     $isEresource = ($book->files ? true : false);
+    $canReadEresource = $book->canReadEresource();
 
  // if the normal user logged in, and has reading history use it otherwise use book's auto_toc
     $tocOrigin = null; // ToC(Table of Contents) from either book or reading history
@@ -685,7 +686,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                 $theToC = $userToC ? $tocOrigin : ($bookToC ? $book->auto_toc : null);
             ?>
 
-            @if($userToC || $bookToC)
+            @if($canReadEresource && ($userToC || $bookToC))
             <?php // if there is ToC data of the user's reading history?>
 
                 <div class="form-group row">
@@ -966,7 +967,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                     <label for="e-Resources" class="col-md-3 col-form-label text-md-right font-weight-bold">
                         {{ __('e-Resources') }}                               
                     </label>
-                    @if(Auth::check() || ($book->hide_yn !== 'Y' && $book->hide_from_guest_yn !== 'Y')) 
+                    @if($canReadEresource) 
                     <div class="col-md-9">
                         <?PHP 
                             echo show_list_old_files($book,$perm,$book->rid);                                
@@ -974,7 +975,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                         <ol id='fileList'></ol>                               
                                                     
                     </div>
-                    @elseif($book->e_resource_yn=='Y' && $book->e_res_af_login_yn=='Y')
+                    @else
                         <div class="col-md-9">
                         <span style='color:magenta;'>
                             {{__("Log in required")}}
@@ -1060,7 +1061,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
                     <div class="col-md-9">
                         <div class='form-control-static overflow-auto' style='max-height:600px;min-height:100px;'>
-                            <?=stripslashes($book->desc)?>
+                            {{ stripslashes((string) $book->desc) }}
                         </div>                         
                     </div>
                 </div>

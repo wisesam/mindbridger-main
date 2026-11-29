@@ -108,7 +108,7 @@ function show_list_videos($book,$perm,$rid){
 
 			if($fext=='mp4' || $fext=='ogg' || $fext=='webm') {				
 				
-				if(!isAdmin && $book->rdonly_video_yn=='Y') {
+				if(!$isAdmin && $book->rdonly_video_yn=='Y') {
 					$no_down_script.="
 					<script>				
 					$(document).ready(function(){

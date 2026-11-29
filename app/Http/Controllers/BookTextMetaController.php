@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Http\Request;
-use App\Models\BookTextMeta; 
+use App\Models\BookTextMeta;
+use App\Models\Book;
+use Illuminate\Support\Facades\Auth; 
 
 class BookTextMetaController extends Controller
 {
@@ -49,6 +51,8 @@ class BookTextMetaController extends Controller
     public function extract_meta($id, Request $request)
     {
         $inst = session('lib_inst');
+        $book = Book::where('inst', $inst)->where('id', $id)->firstOrFail();
+        abort_unless(Auth::check() && Auth::user()->canManageBook($book), 403);
 
         // Get the text JSON from the request
         $pdfTextJson = $request->input('pdf_text');
@@ -123,7 +127,7 @@ class BookTextMetaController extends Controller
         // Save into BookTextMeta (insert or update)
         $record = BookTextMeta::updateOrCreate(
             ['book_id' => $id, 'inst' => $inst],
-            ['meta_data' => json_encode($meta, JSON_PRETTY_PRINT)]
+            ['meta' => $meta]
         );
 
         return response()->json([
@@ -135,6 +139,9 @@ class BookTextMetaController extends Controller
 
     public function get_meta(Request $request, $book_id)
     {
+        $book = Book::where('inst', session('lib_inst'))->where('id', $book_id)->firstOrFail();
+        abort_unless($book->canViewBook(), 404);
+        abort_unless($book->canReadEresource(), 403);
         // Find existing meta
         $meta = BookTextMeta::where('book_id', $book_id)->where('inst',session('lib_inst'))->first();
 
@@ -145,7 +152,7 @@ class BookTextMetaController extends Controller
             ]);
         }
         
-        $data = json_decode($meta->meta, true);
+        $data = is_array($meta->meta) ? $meta->meta : json_decode($meta->meta, true);
         return response()->json([
             'title'      => $data['title'] ?? null,
             'author'     => $data['author'] ?? null,

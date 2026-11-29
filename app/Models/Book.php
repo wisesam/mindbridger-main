@@ -169,12 +169,30 @@ class Book extends Model
         return route('book.show', ['book' => $this->id]);
     }
 
+    public function canViewBook(?User $user = null): bool
+    {
+        $user = $user ?? Auth::user();
+        $inst = session('lib_inst') ?: (config('app.multi_inst') ? null : config('app.inst', 1));
+        if (!$inst || (string) $this->inst !== (string) $inst) return false;
+        if ($user && (string) $user->inst !== (string) $inst) return false;
+        if ($this->hide_yn === 'Y') return $user && $user->canManageBook($this);
+        return $user !== null || $this->hide_from_guest_yn !== 'Y';
+    }
+
+    public function canReadEresource(?User $user = null): bool
+    {
+        $user = $user ?? Auth::user();
+        return $this->canViewBook($user) && ($user !== null || $this->e_res_af_login_yn !== 'Y');
+    }
+
     // Scope for per-user visibility + current inst
     public function scopeVisibleTo(Builder $q, $user = null): Builder
     {
         $user = $user ?? Auth::user();
 
-        $q->where('inst', session('lib_inst'));
+        $inst = session('lib_inst') ?: (config('app.multi_inst') ? null : config('app.inst', 1));
+        $q->where('inst', $inst);
+        if (!$inst || ($user && (string) $user->inst !== (string) $inst)) return $q->whereRaw('1 = 0');
 
         if (!$user) {
             // Guest: hide books with hide_from_guest_yn=Y OR hide_yn=Y

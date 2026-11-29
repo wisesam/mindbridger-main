@@ -39,7 +39,7 @@ class ReadingHistoryController extends Controller
                 ->where('id', $history->book_id)
                 ->first();
 
-            if (!$book) continue;
+            if (!$book || !$book->canReadEresource()) continue;
 
             // decode book's ToC
             $toc = [];
@@ -121,6 +121,9 @@ class ReadingHistoryController extends Controller
             'status'  => 'required|string'
         ]);
 
+        abort_unless((string) $validated['book_id'] === (string) $book_id, 422);
+        $book = Book::where('inst', session('lib_inst'))->where('id', $book_id)->firstOrFail();
+        abort_unless($book->canReadEresource(), 403);
         $history = ReadingHistory::updateOrCreate(
             [
                 'inst'    => session('lib_inst'),
@@ -419,11 +422,18 @@ class ReadingHistoryController extends Controller
      */
     public function section_ai_explain(Request $request, $book_id)
     {
-        $start = intval($request->input('start_page'));
-        $end   = intval($request->input('end_page'));
-
-        // Find book text meta
-        $inst = session('lib_inst') ?? 1;
+        $validated = $request->validate([
+            'start_page' => 'required|integer|min:1',
+            'end_page' => 'required|integer|gte:start_page',
+        ]);
+        $start = (int) $validated['start_page'];
+        $end = (int) $validated['end_page'];
+        abort_if($end - $start + 1 > 40, 422);
+        $inst = session('lib_inst') ?: (config('app.multi_inst') ? null : config('app.inst', 1));
+        abort_unless($inst, 403);
+        $book = Book::where('inst', $inst)->where('id', $book_id)->firstOrFail();
+        abort_unless($book->canViewBook(), 404);
+        abort_unless($book->canReadEresource(), 403);
         $meta = BookTextMeta::where('inst', $inst)
             ->where('book_id', $book_id)
             ->first();
@@ -528,6 +538,7 @@ EOT;
             return redirect('/book/')->with('warning', __("The resource does not exist!"));
         }
 
+        abort_unless($book->canReadEresource(), 403);
         // --- Find reading history for this user/book ---
         $readingHistory = ReadingHistory::where('inst', session('lib_inst'))
             ->where('user_id', session('uid'))

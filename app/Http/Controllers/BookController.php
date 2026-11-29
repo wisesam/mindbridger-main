@@ -264,29 +264,12 @@ class BookController extends Controller
 
         if(!isset($book->id))  return redirect('/book/')->with('warning',__("The resource does not exist!"));
 
-        if($book->hide_from_guest_yn=='Y' && !Auth::check()){                      
-            $books=Book::where('inst',session('lib_inst'))
-                ->where('hide_from_guest_yn','<>','Y')
-                ->orderBy('id','desc')->paginate(10);
-        
-          // This may not comply with Laravel's philosophy but can't find other solution
-            $_SESSION['specialRedirect']=true;
-            $_SESSION['specialBookId']=$book->id;
-
-            return redirect()->route('login');
-
-            //return redirect('/book/')->with('books',$books)->with('inst',$inst)->with('warning',__("This resource is not available!"));
+        if ($book->hide_yn === 'Y' && !$book->canViewBook()) abort(404);
+        if (!Auth::check() && ($book->hide_from_guest_yn === 'Y' || $book->e_res_af_login_yn === 'Y')) {
+            return redirect()->guest(route('login'));
         }
+        abort_unless($book->canViewBook(), 404);
 
-        if($book->hide_yn=='Y'){
-            if(!Auth::check() || !Auth::user()->canManageBook($book)) {
-                $books=Book::where('inst',session('lib_inst'))
-                    ->orderBy('id','desc')->paginate(10);    
-                
-                return redirect('/book/')->with('books',$books)->with('inst',session('lib_inst'))->with('warning',__("This resource is not available!"));
-            }
-        }
-        
         $book_copy=Book_copy::where('inst',session('lib_inst'))
             ->where('bid',$book->id)->get()->toArray();        
         
@@ -729,51 +712,16 @@ class BookController extends Controller
                 $search_condition[]=['pub_date','>=',$pub_date1];
                 $search_condition[]=['pub_date','<=',$pub_date2];
             }
-            if(!Auth::check()){
-                $search_condition[]=['hide_from_guest_yn','<>','Y'];
-            } 
-            else if(!Auth::user()->isAdmin()) {
-                $search_condition[]=['hide_yn','<>','Y'];
+            $query = Book::visibleTo(Auth::user())->where($search_condition);
+            foreach (['c_rtype' => $c_rtype, 'c_genre' => $c_genre, 'c_grade' => $c_grade,
+                      'c_category' => $c_category, 'c_category2' => $c_category2] as $field => $values) {
+                $values = array_values(array_filter((array) $values, 'is_scalar'));
+                if ($values && count($values) < \vwmldbm\code\get_code_stat('code_'.$field, null, 'USE_YN_Y', 'EN')) {
+                    $query->whereIn($field, $values);
+                }
             }
-
-        // This is not the best solution at all (Using Eval) but there seems to be no other way
-            $c_rtype_cnt=count($c_rtype);
-            $c_genre_cnt=count($c_genre);
-            $c_grade_cnt=count($c_grade);
-            $c_category_cnt=count($c_category);
-            $c_category2_cnt=count($c_category2);
-            
-            $evalTxt="\$books=\\App\\Models\\Book::where(\$search_condition)";
-
-            // if everything is checked, we should not include it in where clause
-            // Because the nature is books don't have to have the fields entered
-            if($c_rtype_cnt && $c_rtype_cnt<\vwmldbm\code\get_code_stat('code_c_rtype',null,'USE_YN_Y','EN')) { 
-                $evalTxt.="->whereIn('c_rtype',\$c_rtype)";
-            }
-
-            if($c_genre_cnt && $c_genre_cnt<\vwmldbm\code\get_code_stat('code_c_genre',null,'USE_YN_Y','EN')) { 
-                $evalTxt.="->whereIn('c_genre',\$c_genre)";
-            }
-
-            if($c_grade_cnt && $c_grade_cnt<\vwmldbm\code\get_code_stat('code_c_grade',null,'USE_YN_Y','EN')) { 
-                $evalTxt.="->whereIn('c_grade',\$c_grade)";
-            }
-
-            if($c_category_cnt && $c_category_cnt<\vwmldbm\code\get_code_stat('code_c_category',null,'USE_YN_Y','EN')) { 
-                $evalTxt.="->whereIn('c_category',\$c_category)";
-            }
-
-            if($c_category2_cnt && $c_category2_cnt<\vwmldbm\code\get_code_stat('code_c_category2',null,'USE_YN_Y','EN')) { 
-                $evalTxt.="->whereIn('c_category2',\$c_category2)";
-            }
-            if($request->input('page_size'))
-                $pageSize=$request->input('page_size');
-            else $pageSize=10;
-            $evalTxt.="->orderBy('id','asc')->paginate(".$pageSize.");";  
-            
-            //$evalTxt.="->orderBy('id','asc')->paginate(5);";
-
-            eval($evalTxt);
+            $pageSize = min(100, max(1, (int) $request->input('page_size', 10)));
+            $books = $query->orderBy('id', 'asc')->paginate($pageSize)->appends($request->query());
             return view('book.asearch')->with('books',$books)->with('operation','ASEARCH')->with('request',$request);
         }
         else return view('book.asearch');

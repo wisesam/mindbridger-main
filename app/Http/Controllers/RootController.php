@@ -82,22 +82,7 @@ class RootController extends Controller {
                     else return redirect('/book/')->with('warning',__("The resource does not exist!"));
                 }
                 
-                // Show books on Carousel
-                //$books_raw=Book::where('inst',$_SESSION['lib_inst'])->whereNotNull('cover_image')->orderBy('id','desc')->take(100)->get();      
-                $books_raw = Book::where('inst', session('lib_inst'))
-                    ->where(function ($query) {
-                        $query->where('hide_yn', '<>', 'Y');
-                    })
-                    ->orderBy('id', 'desc')
-                    ->take(100)
-                    ->get();  
-                
-                // Randomize the order
-                $books=array();
-                foreach($books_raw as $b) {
-                    $books[rand()*100000]=$b;
-                }                        
-                ksort($books); // sort
+                $books = $this->getCarouselBooks();
 
                 if(Auth::user()->isAdmin()) {  // Admin user                
                     session(['wlibrary_admin' => 'A']); // for VWMLDBM Admin (mindbridger)
@@ -123,17 +108,7 @@ class RootController extends Controller {
         else {
             $this::register_extra_session();
 
-            // Show books on Carousel
-            $books_raw=Book::where('inst',session('lib_inst'))->where(function ($query) {
-                        $query->where('hide_yn', '<>', 'Y');
-                    })->whereNotNull('cover_image')->orderBy('id','desc')->take(100)->get();      
-            
-            // Randomize the order
-            $books=array();
-            foreach($books_raw as $b) {
-                $books[rand()*100000]=$b;
-            }                        
-            ksort($books); // sort
+            $books = $this->getCarouselBooks();
 
             return view('root.index')->with('frontHome',true)->with('books',$books);
         }
@@ -311,6 +286,14 @@ class RootController extends Controller {
         session(['inst_uname' => $theInst->inst_uname]);
         $this::register_extra_session();
         return redirect('/');
+    }
+
+    private function getCarouselBooks()
+    {
+        return Book::visibleTo(Auth::user())
+            ->where(function ($q) { $q->where('hide_yn', '<>', 'Y')->orWhereNull('hide_yn'); })
+            ->whereNotNull('cover_image')->where('cover_image', '<>', '')
+            ->orderByDesc('id')->take(100)->get()->shuffle()->values();
     }
 
     static private function register_extra_session() { 

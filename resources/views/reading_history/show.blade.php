@@ -190,7 +190,7 @@ a.badge.badge-olive:focus {
     // console.log("Go to page:", "idx", idx, "Page:", page, "Start:", start, "End:", end, "RF:", rf, "RID:", rid, "Status:", status, "start_time", start_time, "end_time", end_time); // debugging
 
     // Keep values on the modal instance for the lifecycle
-    $('#fullscreenModal').data({ idx:idx, page: page, start: start, end: end, rf: rf, rid: rid, status: status });
+    $('#fullscreenModal').appendTo(document.body).data({ idx:idx, page: page, start: start, end: end, rf: rf, rid: rid, status: status });
 
     $('#fullscreenModal')
       .off('shown.bs.modal.pdf hidden.bs.modal.pdf')
@@ -262,15 +262,30 @@ a.badge.badge-olive:focus {
         langSelect.style.cssText = 'width:auto;max-width:220px;vertical-align:middle;font-size:0.85rem;';
         langSelect.setAttribute('aria-label', 'Choose bilingual translation language');
         const languageChoices = [
-          ['', '🌐 Bilingual read…'],
-          ['id', 'Indonesian / Bahasa Indonesia'],
-          ['ko', 'Korean / 한국어'],
-          ['en', 'English'],
-          ['ar', 'Arabic / العربية'],
-          ['fr', 'French / Français'],
-          ['es', 'Spanish / Español'],
-          ['vi', 'Vietnamese / Tiếng Việt'],
-          ['ru', 'Russian / Русский']
+            ['', '🌐 Bilingual read…'],
+            ['id', 'Indonesian / Bahasa Indonesia'],
+            ['ko', 'Korean / 한국어'],
+            ['en', 'English'],
+            ['ar', 'Arabic / العربية'],
+            ['bn', 'Bengali / বাংলা'],
+            ['zh', 'Chinese / 中文'],
+            ['fr', 'French / Français'],
+            ['de', 'German / Deutsch'],
+            ['hi', 'Hindi / हिन्दी'],
+            ['it', 'Italian / Italiano'],
+            ['ja', 'Japanese / 日本語'],
+            ['jv', 'Javanese / ꦧꦱꦗꦮ'],
+            ['ms', 'Malay / Bahasa Melayu'],
+            ['mn', 'Mongolian / Монгол'],
+            ['pt', 'Portuguese / Português'],
+            ['pa', 'Punjabi / ਪੰਜਾਬੀ'],
+            ['ru', 'Russian / Русский'],
+            ['es', 'Spanish / Español'],
+            ['ta', 'Tamil / தமிழ்'],
+            ['te', 'Telugu / తెలుగు'],
+            ['tr', 'Turkish / Türkçe'],
+            ['ur', 'Urdu / اردو'],
+            ['vi', 'Vietnamese / Tiếng Việt']
         ];
         languageChoices.forEach(([code, label]) => {
           const option = document.createElement('option');
@@ -455,7 +470,7 @@ a.badge.badge-olive:focus {
   }
 
   // Ensure sheet closes when the fullscreen modal closes
-  $('#fullscreenModal').on('hidden.bs.modal', function () {
+  $(document).on('hidden.bs.modal', '#fullscreenModal', function () {
     closeSummarySheet();
   });
 
@@ -964,8 +979,8 @@ a.badge.badge-olive:focus {
                                 <div class="modal-content">
                                     <div class="modal-header py-2">
                                         <h5 class="modal-title" id="fullscreenModalLabel">Document Viewer</h5>
-                                        <button type="button " class="close" data-dismiss="modal" aria-label="Close">
-                                            <span aria-hidden="true">&times; </span>
+                                        <button type="button" class="mb-reader-close-btn" data-dismiss="modal" aria-label="Close PDF viewer">
+                                            <span>{{ __('Close') }}</span><span class="close-x" aria-hidden="true">&times;</span>
                                         </button>
                                     </div>
 
@@ -1385,7 +1400,65 @@ a.badge.badge-olive:focus {
 
 </script>
 
-<!-- Bilingual Reader: uses PDF.js selectable text from the opened section. -->
+
+<style>
+#fullscreenModal, #bilingualReaderModal { padding:0 !important; }
+#fullscreenModal > .modal-dialog, #bilingualReaderModal > .modal-dialog {
+  width:100%; max-width:none; height:100%; margin:0;
+}
+#fullscreenModal > .modal-dialog > .modal-content,
+#bilingualReaderModal > .modal-dialog > .modal-content {
+  height:100%; border:0; border-radius:0; display:flex; flex-direction:column;
+}
+#fullscreenModal .modal-header, #bilingualReaderModal .modal-header { flex:0 0 auto; gap:10px; align-items:flex-start; }
+#fullscreenModalLabel { flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+#fullscreenModal > .modal-dialog > .modal-content > .modal-body { flex:1; min-height:0; overflow:hidden; position:relative; }
+#pdfIframe { display:block; }
+.mb-reader-close-btn { display:inline-flex; align-items:center; justify-content:center; gap:10px; flex-shrink:0;
+  min-width:138px; min-height:52px; padding:10px 18px; border:2px solid transparent; border-radius:9px;
+  color:#fff; font-size:1.08rem; font-weight:700; line-height:1.2; cursor:pointer; white-space:nowrap; }
+#fullscreenModal .mb-reader-close-btn { background:#334e68; }
+#bilingualReaderModal .mb-reader-close-btn { background:#6b713b; }
+.mb-reader-close-btn .close-x { font-size:1.6rem; line-height:1; }
+.mb-reader-close-btn:focus-visible { outline:3px solid #2563eb; outline-offset:2px; }
+#bilingualReaderModal { z-index:2000; }
+#bilingualReaderModal .modal-body { flex:1; min-height:0; overflow-y:auto; background:#f7f9fc; color:#1e293b; line-height:1.65; }
+#bilingualReaderModal .modal-header { background:white; flex-wrap:wrap; }
+#bilingualReaderModal .reader-heading { flex:1; min-width:0; }
+#bilingualReaderModal #bookTitle { font-size:1.25rem; overflow-wrap:anywhere; }
+#bilingualReaderModal #subtitle { font-size:.9rem; color:#64748b; }
+#bilingualReaderModal main { max-width:980px; margin:0 auto; padding:0 18px 45px; }
+#bilingualReaderModal .page { margin:28px 0 10px; font-size:1.03rem; color:#334155; border-bottom:2px solid #cbd5e1; padding-bottom:8px; }
+#bilingualReaderModal .language-head { font-weight:700; color:#475569; padding:10px 2px; }
+#bilingualReaderModal .pair { background:white; border:1px solid #e2e8f0; border-radius:9px; padding:12px 16px; margin:14px 0; break-inside:avoid; }
+#bilingualReaderModal .original { display:block; white-space:pre-wrap; font-weight:600; }
+#bilingualReaderModal .translation { display:block; white-space:pre-wrap; margin-top:3px; color:#0f766e; }
+#bilingualReaderModal .muted { color:#64748b; } #bilingualReaderModal .error { color:#b91c1c; }
+#bilingualReaderModal .notice { margin:14px 0; }
+#bilingualReaderModal .loading-indicator { width:100%; display:flex; align-items:center; gap:10px; padding:9px 12px; background:#eff6ff; border-radius:8px; color:#1d4ed8; font-weight:600; }
+#bilingualReaderModal .loading-indicator.done { background:#f0fdf4; color:#166534; }
+#bilingualReaderModal .loading-indicator.failed { background:#fef2f2; color:#b91c1c; }
+#bilingualReaderModal .spinner { display:inline-block; flex:none; width:20px; height:20px; border:3px solid #bfdbfe; border-top-color:#2563eb; border-radius:50%; animation:rh-reader-spin .8s linear infinite; }
+@keyframes rh-reader-spin { to { transform:rotate(360deg); } }
+#bilingualReaderModal .done .spinner, #bilingualReaderModal .failed .spinner { display:none; }
+#bilingualReaderModal .loading-placeholder { padding:42px 15px; text-align:center; background:white; border:1px dashed #cbd5e1; border-radius:10px; }
+#bilingualReaderModal .loading-placeholder[hidden] { display:none; }
+@media(max-width:680px) { .mb-reader-close-btn { min-width:105px; min-height:46px; padding:8px 12px; font-size:1rem; } #bilingualReaderModal main { padding:0 4px 28px; } }
+</style>
+
+<div class="modal" id="bilingualReaderModal" tabindex="-1" role="dialog" aria-labelledby="bookTitle" aria-hidden="true">
+ <div class="modal-dialog modal-fullscreen" role="document"><div class="modal-content">
+  <div class="modal-header">
+   <div class="reader-heading"><h2 id="bookTitle" class="mb-1"></h2><div id="subtitle"></div></div>
+   <button type="button" class="mb-reader-close-btn" data-dismiss="modal" aria-label="Close bilingual reader"><span>{{ __('Close') }}</span><span class="close-x" aria-hidden="true">&times;</span></button>
+   <div id="loadingIndicator" class="loading-indicator" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="progress">Preparing PDF text…</span></div>
+  </div>
+  <div class="modal-body"><main><div class="language-head">Original PDF text ↓ <span id="targetHeading"></span></div>
+   <div id="loadingPlaceholder" class="loading-placeholder" role="status"><span class="spinner" aria-hidden="true"></span> Reading PDF and generating bilingual text…</div><div id="readerContent"></div>
+  </main></div>
+ </div></div>
+</div>
+<!-- Bilingual Reader: same-tab Bootstrap modal. -->
 <script>
 (function() {
   'use strict';
@@ -1411,7 +1484,8 @@ a.badge.badge-olive:focus {
   $(document).on('change', '#bilingualTargetLanguage', function() {
     const target = this.value;
     this.value = ''; // allow selecting the same language again later
-    if (!targetNames[target]) return;
+    if (!target) return;
+    targetNames[target] = this.options[Array.from(this.options).findIndex(o => o.value === target)].textContent.split(' / ')[0].trim();
 
     const section = $('#fullscreenModal').data();
     openBilingualReader(Number(section.start), Number(section.end), target);
@@ -1424,58 +1498,39 @@ a.badge.badge-olive:focus {
     return el;
   }
 
-  // Text is always rendered using textContent, never unescaped innerHTML.
-  function buildPopup(win, target, start, end) {
-    const doc = win.document;
-    doc.open();
-    doc.write(`<!doctype html><html lang="${target}"><head><meta charset="utf-8">
-      <meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>MindBridger — Bilingual Reader</title>
-      <style>
-        body{font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;background:#f7f9fc;color:#1e293b;margin:0;line-height:1.65}
-        header{position:sticky;top:0;background:white;border-bottom:1px solid #dce4ee;padding:15px 22px;z-index:1}
-        h1{font-size:1.25rem;margin:0 0 4px}#subtitle{font-size:.9rem;color:#64748b;margin-bottom:10px}
-        #printButton{float:right;padding:7px 12px;border:1px solid #94a3b8;border-radius:7px;background:white;cursor:pointer}
-        #printButton:disabled{opacity:.5;cursor:not-allowed}
-        main{max-width:980px;margin:20px auto;padding:0 18px 45px}
-        .page{margin:28px 0 10px;font-size:1.03rem;color:#334155;border-bottom:2px solid #cbd5e1;padding-bottom:8px}
-        .language-head{font-weight:700;color:#475569;padding:10px 2px}
-        .pair{background:white;border:1px solid #e2e8f0;border-radius:9px;padding:12px 16px;margin:14px 0;break-inside:avoid}
-        /* Sentence-by-sentence: original sentence, followed by its translation. */
-        .original{display:block;white-space:pre-wrap;font-weight:600;color:#1e293b}
-        .translation{display:block;white-space:pre-wrap;margin-top:3px;color:#0f766e}
-        .muted{color:#64748b}.error{color:#b91c1c}.notice{margin:14px 0}
-        .loading-indicator{display:flex;align-items:center;gap:10px;padding:9px 12px;background:#eff6ff;
-          border-radius:8px;color:#1d4ed8;font-size:.9rem;font-weight:600;clear:both}
-        .loading-indicator.done{background:#f0fdf4;color:#166534}
-        .loading-indicator.failed{background:#fef2f2;color:#b91c1c}
-        .spinner{display:inline-block;flex:none;width:20px;height:20px;border:3px solid #bfdbfe;
-          border-top-color:#2563eb;border-radius:50%;animation:bilingual-spin .8s linear infinite}
-        @keyframes bilingual-spin{to{transform:rotate(360deg)}}
-        .loading-indicator.done .spinner,.loading-indicator.failed .spinner{display:none}
-        .loading-placeholder{padding:42px 15px;text-align:center;color:#475569;background:white;
-          border:1px dashed #cbd5e1;border-radius:10px;margin-top:18px}
-        .loading-placeholder .spinner{width:34px;height:34px;border-width:4px;vertical-align:middle;margin-right:10px}
-        .loading-placeholder[hidden]{display:none}
-        @media(max-width:680px){header{padding:12px}main{padding:0 10px 28px}.pair{padding:10px 12px}}
-        @media print{header{position:static}#printButton,.loading-indicator,.loading-placeholder{display:none}
-          body{background:white}.pair{break-inside:avoid}}
-      </style></head><body>
-      <header><button id="printButton" type="button" disabled>Print / Save PDF</button>
-      <h1 id="bookTitle"></h1><div id="subtitle"></div>
-      <div id="loadingIndicator" class="loading-indicator" role="status" aria-live="polite">
-        <span class="spinner" aria-hidden="true"></span><span id="progress">Preparing PDF text…</span>
-      </div></header>
-      <main><div class="language-head"><span>Original PDF text ↓ </span><span id="targetHeading"></span></div>
-        <div id="loadingPlaceholder" class="loading-placeholder" role="status">
-          <span class="spinner" aria-hidden="true"></span><span>Reading PDF and generating bilingual text…</span>
-        </div><div id="readerContent"></div></main>
-      </body></html>`);
-    doc.close();
+  // Keep the PDF iframe alive under the second Bootstrap modal.
+  const $reader = $('#bilingualReaderModal').appendTo(document.body);
+  let controller = null;
+  let previousFocus = null;
+  $reader.on('hide.bs.modal', function () {
+    ++activeRun;
+    if (controller) controller.abort();
+    controller = null;
+  }).on('hidden.bs.modal', function () {
+    const $parent = $('#fullscreenModal');
+    if ($parent.hasClass('show')) {
+      document.body.classList.add('modal-open');
+      // Bootstrap 4 removes its global focus handler when a modal closes.
+      const parent = $parent.data('bs.modal');
+      if (parent && typeof parent._enforceFocus === 'function') parent._enforceFocus();
+      if (previousFocus && previousFocus.isConnected) previousFocus.focus();
+    }
+  });
+  $(document).on('hide.bs.modal', '#fullscreenModal', function () {
+    if ($reader.hasClass('show')) $reader.modal('hide');
+  });
+  function buildModal(target, start, end) {
+    const doc = document;
+    previousFocus = doc.activeElement;
+    doc.getElementById('readerContent').replaceChildren();
     doc.getElementById('bookTitle').textContent = config.bookTitle;
     doc.getElementById('subtitle').textContent = 'MindBridger · Pages ' + start + '–' + end;
     doc.getElementById('targetHeading').textContent = targetNames[target] + ' · AI translation';
-    doc.getElementById('printButton').addEventListener('click', () => win.print());
+    doc.getElementById('loadingPlaceholder').hidden = false;
+    readerStatus(doc, 'Preparing PDF text…');
+    $reader.find('.modal-body').scrollTop(0);
+    // No extra backdrop; the underlying PDF modal already has one.
+    $reader.modal({backdrop:false, keyboard:true, focus:true, show:true});
     return doc;
   }
 
@@ -1486,7 +1541,6 @@ a.badge.badge-olive:focus {
     doc.getElementById('progress').textContent = message;
     if (state !== 'loading') {
       doc.getElementById('loadingPlaceholder').hidden = true;
-      doc.getElementById('printButton').disabled = state !== 'done';
     }
   }
 
@@ -1658,9 +1712,10 @@ a.badge.badge-olive:focus {
     return batches;
   }
 
-  async function translateBatch(batch, target, start, end) {
+  async function translateBatch(batch, target, start, end, signal) {
     const response = await fetch(config.translationUrl, {
       method: 'POST',
+      signal,
       credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
@@ -1766,11 +1821,10 @@ a.badge.badge-olive:focus {
   }
 
   async function openBilingualReader(start, end, target) {
-    // Must be called immediately from the select change event to avoid popup blockers.
-    const win = window.open('', 'mindbridgerBilingualReader', 'width=1250,height=850,scrollbars=yes,resizable=yes');
-    if (!win) { alert('Please allow pop-ups for MindBridger to open the bilingual reader.'); return; }
-    win.focus();
-    const doc = buildPopup(win, target, start, end);
+    if (controller) controller.abort();
+    controller = new AbortController();
+    const signal = controller.signal;
+    const doc = buildModal(target, start, end);
     const container = doc.getElementById('readerContent');
     const placeholder = doc.getElementById('loadingPlaceholder');
     const myRun = ++activeRun;
@@ -1778,14 +1832,17 @@ a.badge.badge-olive:focus {
     try {
       readerStatus(doc, 'Loading PDF text…');
       const pdf = await getPDFDocument();
+      if (myRun !== activeRun || signal.aborted) return;
       const mapping = await resolveSectionPages(pdf, start, end);
+      if (myRun !== activeRun || signal.aborted) return;
       if (mapping.note) addNotice(doc, container, mapping.note, 'notice muted');
       let translatedCount = 0;
       let skippedCount = 0;
       for (const {bookPage, pdfPage} of mapping.pages) {
-        if (myRun !== activeRun || win.closed) return;
+        if (myRun !== activeRun || !$reader.hasClass('show')) return;
         readerStatus(doc, 'Extracting text from book page ' + bookPage + '…');
         const lines = await extractLines(pdf, pdfPage);
+        if (myRun !== activeRun || signal.aborted) return;
         const segments = sentencesFromLines(lines);
         container.appendChild(popupElement(doc, 'h2', 'page', 'Page ' + bookPage));
         if (!segments.length) {
@@ -1794,11 +1851,11 @@ a.badge.badge-olive:focus {
         }
         let completedOnPage = 0;
         for (const batch of batchSegments(segments)) {
-          if (myRun !== activeRun || win.closed) return;
+          if (myRun !== activeRun || !$reader.hasClass('show')) return;
           readerStatus(doc, 'Translating page ' + bookPage + ' · ' + completedOnPage +
             ' of ' + segments.length + ' sentences translated…');
-          const translations = await translateBatch(batch, target, bookPage, bookPage);
-          if (myRun !== activeRun || win.closed) return;
+          const translations = await translateBatch(batch, target, bookPage, bookPage, signal);
+          if (myRun !== activeRun || !$reader.hasClass('show')) return;
           const shown = appendRows(doc, container, batch, translations, target);
           placeholder.hidden = true; // Original/translation sentence pairs now visible.
           translatedCount += shown;
@@ -1808,11 +1865,11 @@ a.badge.badge-olive:focus {
             ' of ' + segments.length + ' sentences translated…');
         }
       }
-      if (myRun === activeRun && !win.closed) {
+      if (myRun === activeRun && $reader.hasClass('show')) {
         readerStatus(doc, 'Completed · ' + translatedCount + ' bilingual sentences · ' + skippedCount + ' skipped OCR fragments · AI translation (review for accuracy)', 'done');
       }
     } catch (error) {
-      if (myRun !== activeRun || win.closed) return;
+      if (myRun !== activeRun || !$reader.hasClass('show')) return;
       readerStatus(doc, 'Could not complete the bilingual reading.', 'failed');
       addNotice(doc, container, error.message || 'Unknown error', 'notice error');
       console.error('MindBridger bilingual reader:', error);

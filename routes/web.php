@@ -68,6 +68,10 @@ Route::get('users/choose_list', [UserController::class, 'choose_list'])->name('u
 
 
 // Route::resource('inst/{inst}/book','BookController'); // [SJH]
+Route::get('/book/ebook-file',
+    [BookEbookReadController::class, 'show']
+)->name('book.ebooks.file');
+
 Route::resource('book', BookController::class); // [SJH]
 Route::resource('book_copy', Book_copyController::class)
     ->except(['create'])
@@ -82,9 +86,7 @@ Route::post('/book/{book}/ebooks', [BookEbookUploadController::class, 'store'])
 /**
  * PDF / eBook file access for Guest and Members
  */
-Route::get('/book/ebook-file',
-    [BookEbookReadController::class, 'show']
-)->name('book.ebooks.file');
+
 
 // Guests: first page of each selected ToC section. Members: full translation.
 // Keep this route OUTSIDE the auth group; permissions and preview limits are
@@ -145,7 +147,7 @@ Route::middleware(['auth'])->group(function () {
 
 
 // AI Book section Operation Routes
-Route::post('reading_history/{book}/section/ai', [ReadingHistoryController::class, 'section_ai_explain'])->name('reading_history.section_ai');
+Route::post('reading_history/{book}/section/ai', [ReadingHistoryController::class, 'section_ai_explain'])->middleware('throttle:10,1')->name('reading_history.section_ai');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('/reading_history/{book}', [ReadingHistoryController::class, 'show'])

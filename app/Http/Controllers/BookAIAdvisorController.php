@@ -68,8 +68,9 @@ class BookAIAdvisorController extends Controller
             ->unique()
             ->take(8);
 
-        $q = \App\Models\Book::query()
-            ->where('inst', $inst);
+        $q = Book::visibleTo(Auth::user())->where(function ($q) {
+            $q->where('hide_yn', '<>', 'Y')->orWhereNull('hide_yn');
+        });
 
         if ($tokens->isNotEmpty()) {
 
@@ -886,18 +887,8 @@ class BookAIAdvisorController extends Controller
             ->firstOrFail();
 
         $isGuest = !Auth::check();
-        $canManage = !$isGuest && Auth::user()->canManageBook($bookRecord);
-
-        // Do not expose books or e-resources that guests cannot read.
-        if ($bookRecord->hide_yn === 'Y' && !$canManage) {
-            abort(404);
-        }
-        if ($isGuest && (
-            $bookRecord->hide_from_guest_yn === 'Y' ||
-            $bookRecord->e_res_af_login_yn === 'Y'
-        )) {
-            abort(403, 'Sign in to access this book or PDF.');
-        }
+        abort_unless($bookRecord->canViewBook(), 404);
+        abort_unless($bookRecord->canReadEresource(), 403);
 
         // Guests preview only the FIRST page of a ToC section. Do NOT lock a
         // visitor to their first selection: that caused legitimate previews of

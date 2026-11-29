@@ -37,22 +37,8 @@ class BookEbookReadController extends Controller
             ->where('rid', (int) $data['rid'])
             ->firstOrFail();
 
-        // For a different institution, a login must not bypass guest restrictions.
-        $user = Auth::user();
-        $reader = $user && ((string) $user->inst === (string) $inst || $user->isAdmin())
-            ? $user : null;
-        $canManage = $reader && $reader->canManageBook($book);
-
-        if ($book->hide_yn === 'Y' && !$canManage) {
-            abort(404);
-        }
-        // Guest bilingual reading requires access to the underlying PDF. A book
-        // visible to guests is readable without login, even if the old
-        // e_res_af_login_yn flag is Y. Private/hidden books remain restricted.
-        // NOTE: This makes the actual file accessible, not only its translation.
-        if (!$reader && $book->hide_from_guest_yn === 'Y') {
-            abort(403, 'This e-book is not available to guests.');
-        }
+        abort_unless($book->canViewBook(), 404);
+        abort_unless($book->canReadEresource(), 403);
 
         // Preserve positional alignment; don't treat a partially corrupt row as valid.
         $names = $this->fileList($book->files);
@@ -69,7 +55,8 @@ class BookEbookReadController extends Controller
             'ogg' => 'video/ogg',
             'webm' => 'video/webm',
         ];
-        abort_unless(isset($mimeTypes[$extension]), 415, 'Unsupported e-book file type.');
+        abort_if(in_array($extension, ['php', 'phtml', 'phar'], true), 415);
+        $inline = isset($mimeTypes[$extension]);
 
         $disk = Storage::disk('local'); // storage/app: same as existing ebook/{inst}/{rid}
         $dir = 'ebook/' . (int) $inst . '/' . (int) $book->rid;
@@ -81,12 +68,12 @@ class BookEbookReadController extends Controller
 
         $fallback = 'ebook.' . $extension;
         $disposition = HeaderUtils::makeDisposition(
-            HeaderUtils::DISPOSITION_INLINE,
+            $inline ? HeaderUtils::DISPOSITION_INLINE : HeaderUtils::DISPOSITION_ATTACHMENT,
             $originalName !== '' ? $originalName : $fallback,
             $fallback
         );
         $headers = [
-            'Content-Type' => $mimeTypes[$extension],
+            'Content-Type' => $mimeTypes[$extension] ?? 'application/octet-stream',
             'Content-Disposition' => $disposition,
             'Cache-Control' => 'private, no-store, max-age=0',
             'X-Content-Type-Options' => 'nosniff',
