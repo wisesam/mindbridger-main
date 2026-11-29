@@ -99,156 +99,63 @@ $numFavorites = $numFavorites ?? 0;
 $numEshelf = $numEshelf ?? 0;
 ?>
 
-<img class="d-block" style="width: 100vw; height: 400px; margin-top: 0px; object-fit: cover;" src="image/wallpaper.png?nocache=4"/>    
-    <div class="container mt-5">
-        <div class="row">
-            <!-- Resources start -->
-            <div class="col-md-3 mb-4">					  
-                <div class="dashboard-card h-100">
-                    <div class="card-body text-center p-4">
-                        <div class="icon-wrapper mb-3">
-                            <a href="{{config('app.url','/wlibrary')}}/book" class="text-decoration-none">
-                                <div class="rental-count">{{$numBooks}}/{{$numCopies}}</div>
-                                <img class="dashboard-icon" src="image/book.png?nocache=4" alt="Resources">
-                            </a>
-                        </div>
-                        <h5 class="card-title mb-2">{{__('Resources')}}</h5>
-                        <p class="card-text text-muted small">{{__('Browse our collection')}}</p>
-                    </div>
-                </div>
+@php
+    $mbMemberBase = rtrim(config('app.url', '/wlibrary'), '/');
+    $mbMemberCards = [
+        ['book', 'Resources', 'Browse our collection', $numBooks.'/'.$numCopies, 'blue', 'M12 7v14M3 4h4a5 5 0 0 1 5 3 5 5 0 0 1 5-3h4v16h-4a5 5 0 0 0-5 2 5 5 0 0 0-5-2H3z'],
+        ['rental', 'Rentals', 'Your borrowed items', $numRentals, 'teal', 'M4 19h16M5 15V5h4v10M12 15V3h4v12M17 6l4 9'],
+        ['favorite', 'Favorites', 'Your saved items', $numFavorites, 'rose', 'M20.8 8.6c0 4-8.8 10-8.8 10S3.2 12.6 3.2 8.6a4.6 4.6 0 0 1 8.8-2 4.6 4.6 0 0 1 8.8 2z'],
+        ['eshelf', 'e-Shelf', 'Your personal shelf', $numEshelf, 'violet', 'M4 3v18M20 3v18M4 12h16M4 20h16M7 5h4v7M14 6h3v6M7 15h6v5'],
+    ];
+@endphp
+<div class="mb-member">
+    <div class="container mb-member-container">
+        <section class="mb-member-banner" aria-label="{{ __('Mind-Bridger AI Library') }}">
+            <div class="mb-member-welcome">
+                <span>{{ __('Mind-Bridger AI Library') }}</span>
+                <h1>{{ Auth::user()->name }}</h1>
+                <p>{{ __('Connecting Minds across Borders.') }}</p>
             </div>
-            <!-- Resources end -->
-            
-            <!-- Rentals start -->
-            <div class="col-md-3 mb-4">					  
-                <div class="dashboard-card h-100">
-                    <div class="card-body text-center p-4">
-                        <div class="icon-wrapper mb-3">
-                            <a href="{{config('app.url','/wlibrary')}}/rental" class="text-decoration-none">
-                                <div class="rental-count">{{$numRentals}}</div>
-                                <img class="dashboard-icon" src="image/rental3.png?nocache=1" alt="Rentals">
-                            </a>
-                        </div>
-                        <h5 class="card-title mb-2">{{__('Rentals')}}</h5>
-                        <p class="card-text text-muted small">{{__('Your borrowed items')}}</p>
+            <a class="mb-member-explore" href="{{ $mbMemberBase }}/book">{{ __('Explore Books') }} <span aria-hidden="true">→</span></a>
+        </section>
+        <div class="mb-member-grid">
+            @foreach($mbMemberCards as $card)
+                <a class="mb-member-card mb-member-{{ $card[4] }}" href="{{ $mbMemberBase }}/{{ $card[0] }}">
+                    <div class="mb-member-card-top">
+                        <span class="mb-member-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ $card[5] }}"/></svg></span>
+                        <span class="mb-member-count">{{ $card[3] }}</span>
                     </div>
-                </div>
-            </div>
-            <!-- Rentals end -->
-            
-            <!-- Favorites start -->
-            <div class="col-md-3 mb-4">					  
-                <div class="dashboard-card h-100">
-                    <div class="card-body text-center p-4">
-                        <div class="icon-wrapper mb-3">
-                            <a href="{{config('app.url','/wlibrary')}}/favorite" class="text-decoration-none">
-                                <div class="favorite-count">{{$numFavorites}}</div>
-                                <img class="dashboard-icon" src="image/favorite1.png?nocache=1" alt="Favorites">
-                            </a>
-                        </div>
-                        <h5 class="card-title mb-2">{{__('Favorites')}}</h5>
-                        <p class="card-text text-muted small">{{__('Your saved items')}}</p>
-                    </div>
-                </div>
-            </div>
-            <!-- Favorites end -->
-            
-            <!-- e-Shelf start -->
-            <div class="col-md-3 mb-4">					  
-                <div class="dashboard-card h-100">
-                    <div class="card-body text-center p-4">
-                        <div class="icon-wrapper mb-3">
-                            <a href="{{config('app.url','/wlibrary')}}/eshelf" class="text-decoration-none">
-                                <div class="eshelf-count">{{$numEshelf}}</div>
-                                <img class="dashboard-icon" src="image/shelf.png?nocache=1" alt="e-Shelf">
-                            </a>
-                        </div>
-                        <h5 class="card-title mb-2">{{__('e-Shelf')}}</h5>
-                        <p class="card-text text-muted small">{{__('Your personal shelf')}}</p>
-                    </div>
-                </div>
-            </div>
-            <!-- e-Shelf end -->
+                    <h2>{{ __($card[1]) }}</h2>
+                    <p>{{ __($card[2]) }}</p>
+                </a>
+            @endforeach
         </div>
+        <section class="mb-member-books" aria-labelledby="mb-member-books-title">
+            <div class="mb-member-heading">
+                <h2 id="mb-member-books-title">{{ __('Discover Books') }}</h2>
+                <a href="{{ $mbMemberBase }}/book">{{ __('Resources') }} <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="mb-member-carousel">
+                @include('root.carousel')
+            </div>
+        </section>
     </div>
-    
-    <style>
-        .dashboard-card {
-            background: white;
-            border-radius: 16px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-            border: 1px solid rgba(0, 0, 0, 0.05);
-            transition: all 0.3s ease;
-            overflow: hidden;
-        }
-        
-        .dashboard-card:hover {
-            transform: translateY(-8px);
-            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
-            border-color: rgba(0, 123, 255, 0.2);
-        }
-        
-        .icon-wrapper {
-            position: relative;
-            display: inline-block;
-        }
-        
-        .dashboard-icon {
-            width: 64px;
-            height: 64px;
-            object-fit: contain;
-            transition: transform 0.3s ease;
-        }
-        
-        .dashboard-card:hover .dashboard-icon {
-            transform: scale(1.1);
-        }
-        
-        .rental-count, .favorite-count, .eshelf-count {
-            position: absolute;
-            top: -8px;
-            right: -8px;
-            background: linear-gradient(135deg, #ff6b6b, #ee5a24);
-            color: white;
-            border-radius: 50%;
-            width: 28px;
-            height: 28px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 12px;
-            font-weight: bold;
-            box-shadow: 0 2px 8px rgba(255, 107, 107, 0.3);
-        }
-        
-        .card-title {
-            color: #2c3e50;
-            font-weight: 600;
-            margin-bottom: 8px;
-        }
-        
-        .card-text {
-            font-size: 13px;
-            line-height: 1.4;
-        }
-        
-        .dashboard-card .card-body {
-            padding: 2rem 1.5rem;
-        }
-        
-        @media (max-width: 768px) {
-            .dashboard-card .card-body {
-                padding: 1.5rem 1rem;
-            }
-            
-            .dashboard-icon {
-                width: 48px;
-                height: 48px;
-            }
-        }
-    </style>
-    <div class='mt-3'>
-        @include('root.carousel')
-    </div>
+</div>
+<style>
+.mb-member{background:#f4f7fa;color:#18324f;padding:20px 0 32px}
+.mb-member .mb-member-container{margin-top:0}
+.mb-member-banner{position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;min-height:210px;padding:32px;border-radius:16px;background:#173b55;background-image:linear-gradient(90deg,rgba(13,39,59,.94),rgba(13,39,59,.50)),url("{{ auto_asset('/image/wallpaper.png') }}");background-size:cover;background-position:center 45%;color:#fff}
+.mb-member-welcome{min-width:0;max-width:100%;overflow-wrap:anywhere}.mb-member-welcome>span{color:#ffe09a;font-size:.85rem;font-weight:600}.mb-member-welcome h1{font-size:clamp(1.65rem,3vw,2.6rem);font-weight:700;margin:8px 0;color:#fff}.mb-member-welcome p{margin:0;color:#eef5fc;font-size:1rem}
+.mb-member-explore{display:inline-flex;align-items:center;gap:10px;background:#ffe09a;color:#18324f!important;padding:12px 18px;border-radius:8px;font-weight:700;text-decoration:none!important;min-height:44px}
+.mb-member-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:22px 0 28px}
+.mb-member-card{--mb-accent:#2457a7;--mb-tint:#e8f0fe;display:flex;flex-direction:column;min-width:0;padding:18px;background:white;border:1px solid #dce5ef;border-radius:13px;color:#18324f!important;text-decoration:none!important;box-shadow:0 3px 10px rgba(16,46,80,.04);transition:transform .18s,box-shadow .18s;overflow-wrap:anywhere}
+.mb-member-teal{--mb-accent:#23745d;--mb-tint:#e0f3ed}.mb-member-rose{--mb-accent:#a63d55;--mb-tint:#fbeaf0}.mb-member-violet{--mb-accent:#6941a5;--mb-tint:#eee7fc}
+.mb-member-card:hover{transform:translateY(-3px);box-shadow:0 8px 20px rgba(16,46,80,.12);border-color:var(--mb-accent)}
+.mb-member-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:15px}.mb-member-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:11px;background:var(--mb-tint);color:var(--mb-accent);flex-shrink:0}.mb-member-icon svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.mb-member-count{font-size:1.35rem;font-weight:700;color:var(--mb-accent);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.mb-member-card h2{font-size:1.05rem;font-weight:700;margin:0 0 6px}.mb-member-card p{font-size:.85rem;color:#526579;line-height:1.5;margin:0}
+.mb-member-books{background:#fff;border:1px solid #dce5ef;border-radius:14px;padding:20px;min-width:0}.mb-member-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.mb-member-heading h2{font-size:1.25rem;font-weight:700;margin:0}.mb-member-heading a{color:#2457a7;font-weight:600;font-size:.9rem}
+.mb-member-carousel{width:100%;min-width:0;overflow:hidden}.mb-member-carousel .carousel{width:100%!important;max-width:100%!important;margin:0 auto;padding-top:14px}.mb-member-carousel .container,.mb-member-carousel .container-fluid{width:100%;max-width:100%;margin-top:0;padding-left:0;padding-right:0}.mb-member-carousel .carousel-inner{max-width:100%}.mb-member-carousel .carousel-control-prev,.mb-member-carousel .carousel-control-next{width:32px}.mb-member-carousel .carousel-control-prev-icon,.mb-member-carousel .carousel-control-next-icon{background-color:#18324f;border-radius:5px;background-size:65%;width:28px;height:36px}.mb-member-carousel img{max-width:100%;object-fit:contain}.mb-member a:focus-visible{outline:3px solid #3278d1;outline-offset:3px}
+@media(max-width:767.98px){.mb-member-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.mb-member-card{padding:14px}.mb-member-banner{padding:22px;min-height:180px}.mb-member-books{padding:12px}.mb-member-count{font-size:1.15rem}}
+@media(prefers-reduced-motion:reduce){.mb-member-card{transition:none}.mb-member-card:hover{transform:none}}
+</style>
 @endguest
 @endsection
