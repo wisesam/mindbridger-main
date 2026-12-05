@@ -28,6 +28,7 @@ class Book extends Model
         'title',
         'author',
         'creator',
+        // created_by must be assigned explicitly by trusted server-side code.
         'c_rtype',
         'c_genre',
         'publisher',
@@ -115,8 +116,9 @@ class Book extends Model
     public function isUploadedBy(?User $user): bool
     {
         return $user !== null
+            && $user->id !== null && $user->id !== ''
             && (string) $this->inst === (string) $user->inst
-            && $this->created_by !== null
+            && $this->created_by !== null && $this->created_by !== ''
             && (string) $this->created_by === (string) $user->id;
     }
 
@@ -215,8 +217,10 @@ class Book extends Model
         if (method_exists($user, 'isAdmin') && !$user->isAdmin()) {
             return $q->where(function ($sub) use ($user) {
                 $sub->where('hide_yn', '<>', 'Y')
-                    ->orWhereNull('hide_yn')
-                    ->orWhere('created_by', (string) $user->id); // owner sees own hidden books
+                    ->orWhereNull('hide_yn');
+                if ($user->id !== null && $user->id !== '') {
+                    $sub->orWhere('created_by', (string) $user->id); // owner sees own hidden books
+                }
             });
         }
 
