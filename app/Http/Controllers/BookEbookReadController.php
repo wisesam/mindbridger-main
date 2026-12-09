@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use setasign\Fpdi\Fpdi;
 use Symfony\Component\HttpFoundation\HeaderUtils;
+use Symfony\Component\Process\Process;
+use Symfony\Component\Process\ExecutableFinder;
 
 class BookEbookReadController extends Controller
 {
@@ -94,6 +96,7 @@ class BookEbookReadController extends Controller
         }
         abort_if($end - $start + 1 > 250, 422, 'PDF page selection exceeds 250 pages.');
 
+        $requestedEnd = $end;
         try {
             $pdf = new Fpdi();
             $pageCount = $pdf->setSourceFile($fileReal);
@@ -121,7 +124,21 @@ class BookEbookReadController extends Controller
                 'inst' => $book->inst,
                 'error' => $e->getMessage(),
             ]);
-            abort(422, 'Unable to generate the requested PDF pages.');
+            // Preserve the original file and the requested range. QPDF supports
+            // compressed cross-reference and object streams unsupported by free FPDI.
+            try {
+                $end = $requestedEnd;
+                $output = $this->extractWithQpdf($fileReal, $start, $end);
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $fallbackError) {
+                throw $fallbackError;
+            } catch (\Throwable $fallbackError) {
+                Log::warning('QPDF page subset fallback failed', [
+                    'book_id' => $book->id,
+                    'inst' => $book->inst,
+                    'error' => $fallbackError->getMessage(),
+                ]);
+                abort(422, 'Unable to generate the requested PDF pages.');
+            }
         }
 
         $pdfName = 'ebook_pages_' . $start . '-' . $end . '.pdf';
@@ -131,6 +148,93 @@ class BookEbookReadController extends Controller
             $pdfName
         );
         return response($output, 200, $headers);
+    }
+
+    /** Extract only the requested pages; never overwrite the source PDF. */
+    private function extractWithQpdf(string $fileReal, int $start, int &$end): string
+    {
+        $binary = $this->resolveQpdfBinary();
+
+        $count = $this->qpdfPageCount($binary, $fileReal);
+        abort_if($count < 1 || $start > $count, 416, 'Invalid PDF page range.');
+        $end = min($count, $end);
+
+        // tempnam creates a unique private file, including for concurrent readers.
+        $temp = tempnam(sys_get_temp_dir(), 'mb_pdf_');
+        if ($temp === false) {
+            throw new \RuntimeException('Unable to create a temporary PDF file.');
+        }
+
+        try {
+            // Argument array (no shell): filenames cannot inject commands.
+            $this->runQpdf([
+                $binary, '--empty', '--pages', $fileReal,
+                $start . '-' . $end, '--', $temp,
+            ]);
+
+            if ($this->qpdfPageCount($binary, $temp) !== $end - $start + 1) {
+                throw new \RuntimeException('QPDF returned an unexpected page count.');
+            }
+
+            $output = file_get_contents($temp);
+            if ($output === false || strncmp($output, '%PDF-', 5) !== 0) {
+                throw new \RuntimeException('QPDF did not produce a valid PDF header.');
+            }
+            return $output;
+        } finally {
+            if (is_file($temp)) {
+                unlink($temp);
+            }
+        }
+    }
+
+    /** Resolve QPDF on Linux and Windows, without invoking a shell. */
+    private function resolveQpdfBinary(): string
+    {
+        $configured = config('app.qpdf_binary');
+        if (is_string($configured) && trim($configured) !== '') {
+            if (is_file($configured) && is_executable($configured)) {
+                return $configured;
+            }
+            // An old Linux default may remain in a Windows configuration.
+            Log::warning('Configured QPDF executable is unavailable', [
+                'binary' => $configured,
+                'os' => PHP_OS_FAMILY,
+            ]);
+        }
+
+        $finder = new ExecutableFinder();
+        $binary = $finder->find('qpdf', null, PHP_OS_FAMILY === 'Windows'
+            ? ['C:/qpdf/bin'] : ['/usr/bin', '/usr/local/bin']);
+        if ($binary === null || !is_file($binary) || !is_executable($binary)) {
+            throw new \RuntimeException(
+                'QPDF executable is unavailable on ' . PHP_OS_FAMILY
+                . '. Install QPDF and configure app.qpdf_binary or the PHP process PATH.'
+            );
+        }
+        return $binary;
+    }
+
+    private function qpdfPageCount(string $binary, string $path): int
+    {
+        $output = trim($this->runQpdf([$binary, '--show-npages', $path]));
+        if (!ctype_digit($output)) {
+            throw new \RuntimeException('QPDF did not return a valid page count.');
+        }
+        return (int) $output;
+    }
+
+    private function runQpdf(array $arguments): string
+    {
+        $process = new Process($arguments);
+        $process->setTimeout(60);
+        $process->run();
+
+        // QPDF exit code 3 means warnings, not a fatal error.
+        if (!in_array($process->getExitCode(), [0, 3], true)) {
+            throw new \RuntimeException('QPDF failed: ' . substr($process->getErrorOutput(), 0, 2000));
+        }
+        return $process->getOutput();
     }
 
     private function fileList($input): array
