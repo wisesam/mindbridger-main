@@ -1248,7 +1248,10 @@ a.badge.badge-olive:focus {
   </form>
 
 <!-- AI Assistant Modal -->
-<div class="modal fade" id="aiModal" tabindex="-1" role="dialog" aria-labelledby="aiModalLabel" aria-hidden="true">
+<style>
+    #aiModal { z-index: 2100; }
+</style>
+<div class="modal fade" id="aiModal" data-backdrop="false" tabindex="-1" role="dialog" aria-labelledby="aiModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-fullscreen" role="document">
     <div class="modal-content">
       <div class="modal-header">
@@ -1284,8 +1287,22 @@ a.badge.badge-olive:focus {
 </div>
 
 <script>
-    // AI Assistant
-    $('#aiModal').on('show.bs.modal', function (event) {
+    // AI Assistant: keep the child modal above the fullscreen PDF viewer.
+    const $aiModal = $('#aiModal').appendTo(document.body);
+
+    $aiModal.on('hidden.bs.modal', function () {
+        const $parent = $('#fullscreenModal');
+        if ($parent.hasClass('show')) {
+            document.body.classList.add('modal-open');
+            const parent = $parent.data('bs.modal');
+            if (parent && typeof parent._enforceFocus === 'function') {
+                parent._enforceFocus();
+            }
+            $parent.trigger('focus');
+        }
+    });
+
+    $aiModal.on('show.bs.modal', function (event) {
         let trigger = $(event.relatedTarget);
         let $body   = $('#aiModalBody');
 
