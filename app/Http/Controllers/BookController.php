@@ -345,6 +345,22 @@ class BookController extends Controller
         $book = Book::where('inst', session('lib_inst'))->where('id', $id)->firstOrFail();
         abort_unless(Auth::user()->canManageBook($book), 403);
 
+        // Validate JSON before any file or database changes.
+        $request->validate([
+            'title'     => 'required',
+            'auto_toc'  => 'nullable|string|json',
+            'meta_data' => 'nullable|string|json',
+            'pdf_text'  => 'nullable|string|json',
+            'meta_info' => 'nullable|string|json',
+        ], [
+            'json' => __('Invalid JSON in :attribute. Check for trailing commas, missing quotes or brackets.'),
+        ], [
+            'auto_toc'  => __('ToC (Modifiable)'),
+            'meta_data' => __('Meta Data (PDF)'),
+            'pdf_text'  => __('Text (PDF)'),
+            'meta_info' => __('Meta Info (AI)'),
+        ]);
+
         // Existing creator name is immutable. For legacy records missing the name,
         // derive it from the original `created_by` account, never today's editor.
         if (blank($book->creator) && filled($book->created_by)) {
@@ -372,9 +388,7 @@ class BookController extends Controller
 
         $isbn_error=false;
 
-        $this->validate($request,[
-            'title' => 'required',
-            ]); 
+
         
       // Book and ownership already checked above.
  
@@ -456,7 +470,9 @@ class BookController extends Controller
                     ],
                     [
                         'text' => $request->input('pdf_text'),
-                        'meta' => $request->input('meta_info'),
+                        'meta' => $request->filled('meta_info')
+                            ? json_decode($request->input('meta_info'), false, 512, JSON_THROW_ON_ERROR)
+                            : null,
                     ]
                 );
             });
@@ -598,7 +614,9 @@ class BookController extends Controller
                 ],
                 [
                     'text' => $request->input('pdf_text'),
-                    'meta' => $request->input('meta_info'),
+                    'meta' => $request->filled('meta_info')
+                            ? json_decode($request->input('meta_info'), false, 512, JSON_THROW_ON_ERROR)
+                            : null,
                 ]
             );
         });

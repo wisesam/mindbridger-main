@@ -35,6 +35,47 @@
 
 @extends('layouts.root')
 @section('content')
+    @php
+        $jsonFieldText = static function ($value) {
+            if (is_array($value) || is_object($value)) {
+                return json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '';
+            }
+            return is_scalar($value) ? (string) $value : '';
+        };
+        $storedMeta = $bookTextMeta ? $bookTextMeta->getRawOriginal('meta') : null;
+        $decodedMeta = is_string($storedMeta) ? json_decode($storedMeta) : null;
+        // Support both legacy double-encoded strings and correctly stored JSON.
+        $metaInfoText = is_string($decodedMeta) ? $decodedMeta : ($storedMeta ?? '');
+    @endphp
+    <script>
+        function validateBookJson() {
+            const fields = ['auto_toc', 'meta_data', 'pdf_text', 'meta_info'];
+            for (const id of fields) {
+                const field = document.getElementById(id);
+                if (!field) continue;
+                field.classList.remove('is-invalid');
+                const feedback = document.getElementById(id + '_json_error');
+                feedback.textContent = '';
+                if (!field.value.trim()) continue;
+                try {
+                    JSON.parse(field.value);
+                } catch (error) {
+                    field.classList.add('is-invalid');
+                    feedback.textContent = @json(__('Invalid JSON. Check for trailing commas, missing quotes or brackets.')) + ' ' + error.message;
+                    field.focus();
+                    field.scrollIntoView({block: 'center'});
+                    return false;
+                }
+            }
+            return true;
+        }
+        document.addEventListener('DOMContentLoaded', function () {
+            document.getElementById('pform').addEventListener('submit', function (event) {
+                if (!validateBookJson()) event.preventDefault();
+            });
+        });
+    </script>
+
 
 <!-- pdf.js -->
     <!-- i18n (optional, used by the viewer UI) -->
@@ -318,6 +359,7 @@
 
                                     // Laravel upload endpoint: authorization and quota checked on server.
                                     function progress_upload(mode) {
+                                        if (!validateBookJson()) return;
                                         const form = document.editForm;
                                         const input = document.getElementById('filesToUpload');
                                         if (!input || input.files.length === 0) {
@@ -368,7 +410,7 @@
                                                     coverInput.value = '';
                                                 }
                                             }
-                                            form.submit();
+                                            if (validateBookJson()) form.submit();
                                         };
                                         xhr.onerror = function () { alert('Network error uploading the e-books.'); };
                                         xhr.send(data);
@@ -446,6 +488,7 @@
                                     }
 
                                     function del_file_func(val) {
+                                        if (!validateBookJson()) return;
                                         if(confirm("{{__("Would you like to delete?")}} "+val)) {
                                             document.editForm.del_file.value=val;
                                             document.editForm.operation.value='DEL_FILE';
@@ -489,12 +532,12 @@
                             </label>
                             <div class="col-md-7">
                                 <textarea id="auto_toc"
-                                    class="form-control @error('toc') is-invalid @enderror"
+                                    class="form-control @error('auto_toc') is-invalid @enderror"
                                     name="auto_toc"
                                     rows="4"
                                     autocomplete="off"
-                                    autofocus>{{ old('auto_toc', $book->auto_toc ?? '[]') }}
-                                </textarea>
+                                    autofocus>{{ $jsonFieldText(old('auto_toc', $book->getRawOriginal('auto_toc') ?? '[]')) }}</textarea>
+                                <div id="auto_toc_json_error" class="invalid-feedback" role="alert"></div>
                                 @error('auto_toc')
                                     <span class="invalid-feedback" role="alert">
                                         <strong>{{ $message }}</strong>
@@ -514,8 +557,8 @@
                                     name="meta_data"
                                     rows="3"
                                     autocomplete="off"
-                                    autofocus>{{ old('meta_data', $book->meta_data ?? "") }}
-                                </textarea>
+                                    autofocus>{{ $jsonFieldText(old('meta_data', $book->meta_data ?? "")) }}</textarea>
+                                <div id="meta_data_json_error" class="invalid-feedback" role="alert"></div>
 
                                 @error('meta_data')
                                     <span class="invalid-feedback" role="alert">
@@ -536,8 +579,8 @@
                                     name="pdf_text"
                                     rows="4"
                                     autocomplete="off"
-                                    autofocus>{{ old('pdf_text', $bookTextMeta->text ?? "") }}
-                                </textarea>
+                                    autofocus>{{ $jsonFieldText(old('pdf_text', $bookTextMeta->text ?? "")) }}</textarea>
+                                <div id="pdf_text_json_error" class="invalid-feedback" role="alert"></div>
 
                                 @error('pdf_text')
                                     <span class="invalid-feedback" role="alert">
@@ -762,8 +805,8 @@
                                     name="meta_info"
                                     rows="4"
                                     autocomplete="off"
-                                    autofocus>{{ old('meta_info', $bookTextMeta->meta ?? "") }}
-                                </textarea>
+                                    autofocus>{{ $jsonFieldText(old('meta_info', $metaInfoText)) }}</textarea>
+                                <div id="meta_info_json_error" class="invalid-feedback" role="alert"></div>
 
                                 @error('meta_info')
                                     <span class="invalid-feedback" role="alert">
@@ -966,6 +1009,7 @@
                                     <input type='hidden' name='del_cover_image'>
                                     <script>
                                         function confirm_del(){
+                                        if (!validateBookJson()) return;
                                             if(confirm("{{__('messages.delete')}}")){
                                                 document.editForm.del_cover_image.value="DEL";
                                                 document.editForm.submit();
@@ -1024,6 +1068,7 @@
                                     var phtoImg = new Image();
                                     
                                     function check_img_submit() {
+                                        if (!validateBookJson()) return;
                                         if(document.editForm['openFile[]'].value!='') { // Check if e-resource file was selected
                                             progress_upload('HANDLE_COVER_IMG_TOO'); 
                                             return; 
@@ -1126,7 +1171,8 @@
                           </div>
                         @else 
                             <script>
-                                function check_img_submit(){                                   
+                                function check_img_submit(){
+                                        if (!validateBookJson()) return;                                   
                                     if(document.editForm['openFile[]'].value!='') progress_upload(null);
                                     else document.editForm.submit();
                                 }
