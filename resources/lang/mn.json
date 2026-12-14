@@ -226,5 +226,18 @@
   "Connecting minds through reading": "Уншлагаар оюун санааг холбох",
   "Mindbridger Open Source Project": "Mind-Bridger нээлттэй эхийн төсөл",
   "About / Videos": "Тухай / Бичлэг",
-  "Resource Copy": "Номын хуулбар"
+  "Resource Copy": "Номын хуулбар",
+  "Page": "Хуудас",
+  "Pages": "Хуудас",
+  "Bilingual read…": "Хос хэлээр унших…",
+  "Choose bilingual translation language": "Орчуулгын хэл сонгох",
+  "AI Assistant": "AI туслах",
+  "AI summary and quiz": "AI хураангуй ба сорил",
+  "Write Summary": "Хураангуй бичих",
+  "Previous Page": "Өмнөх хуудас",
+  "Next Page": "Дараагийн хуудас",
+  "Previous PDF Page": "Өмнөх PDF хуудас",
+  "Next PDF Page": "Дараагийн PDF хуудас",
+  "Previous Section": "Өмнөх хэсэг",
+  "Next Section": "Дараагийн хэсэг"
 }

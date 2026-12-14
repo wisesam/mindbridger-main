@@ -176,7 +176,7 @@
                                     </td>
                                     
                                     <td class="title-cell">
-                                        <a href="{{config('app.url','/mindbridger')}}/book/{{$b->id}}" class="resource-link">
+                                        <a href="{{ route('book.show', ['book' => $b->id, 'from_list' => 1]) }}" class="resource-link">
                                             <?
                                             if(isset($search_target) && $search_target=='i_title')
                                                 echo \wlibrary\code\highlight($b->title,$search_word_arr);

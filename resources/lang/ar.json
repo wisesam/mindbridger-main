@@ -226,5 +226,18 @@
   "Resource Copy": "نسخة المورد",
   "Go to my Reading History": "الانتقال إلى سجل قراءتي",
   "Back to Book Main Page": "العودة إلى الصفحة الرئيسية للكتاب",
-  "My Reading History": "سجل قراءتي"
+  "My Reading History": "سجل قراءتي",
+  "Page": "صفحة",
+  "Pages": "صفحات",
+  "Bilingual read…": "قراءة ثنائية اللغة…",
+  "Choose bilingual translation language": "اختر لغة الترجمة",
+  "AI Assistant": "مساعد الذكاء الاصطناعي",
+  "AI summary and quiz": "ملخص واختبار بالذكاء الاصطناعي",
+  "Write Summary": "كتابة ملخص",
+  "Previous Page": "الصفحة السابقة",
+  "Next Page": "الصفحة التالية",
+  "Previous PDF Page": "صفحة PDF السابقة",
+  "Next PDF Page": "صفحة PDF التالية",
+  "Previous Section": "القسم السابق",
+  "Next Section": "القسم التالي"
 }

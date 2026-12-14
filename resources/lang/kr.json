@@ -150,7 +150,7 @@
   "Save": "저장",
   "Refresh": "새로고침",
   "Age": "나이",
-  "Finish": "끝내기",
+  "Finish": "독서 완료",
   "Interest Area": "관심 분야",
   "Free E-books Only": "무료 E-books 만",
   "AI Book Advisor": "AI 책 추천",
@@ -226,5 +226,18 @@
   "Resource Copy": "자료 사본",
   "Go to my Reading History": "내 독서 기록으로 이동",
   "Back to Book Main Page": "책 메인 페이지로 돌아가기",
-  "My Reading History": "내 독서 기록"
+  "My Reading History": "내 독서 기록",
+  "Page": "페이지",
+  "Pages": "페이지",
+  "Bilingual read…": "이중 언어 읽기…",
+  "Choose bilingual translation language": "이중 언어 읽기 언어 선택",
+  "AI Assistant": "AI 도우미",
+  "AI summary and quiz": "AI 요약 및 퀴즈",
+  "Write Summary": "요약 작성",
+  "Previous Page": "이전 페이지",
+  "Next Page": "다음 페이지",
+  "Previous PDF Page": "이전 PDF 페이지",
+  "Next PDF Page": "다음 PDF 페이지",
+  "Previous Section": "이전 섹션",
+  "Next Section": "다음 섹션"
 }

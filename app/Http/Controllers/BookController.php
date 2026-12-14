@@ -296,6 +296,17 @@ class BookController extends Controller
         }
         // End Reading History
 
+        // Resume personal reading history only when opening from the book list.
+        // Keep the normal book.show route available for Back to Book Main Page.
+        if ($request->query('from_list') === '1'
+            && Auth::check()
+            && !Auth::user()->isAdmin()
+            && $readingHistory
+            && (string) $readingHistory->user_id === (string) Auth::user()->id
+            && $book->canReadEresource()) {
+            return redirect()->route('reading.history.show', ['book' => $book->id]);
+        }
+
         return view('book.show')->with('book',$book)->with('book_copy',$book_copy)->with('readingHistory',$readingHistory);
     }
 

@@ -175,7 +175,120 @@ a.badge.badge-olive:focus {
     return viewerBase + q + hash;
   }
 
+
+  // The saved history is keyed by ToC idx, not by a physical PDF page.
+  // Keep navigation in DOM/ToC order, including single-page and multi-page entries.
+  let mbActiveTocButton = null;
+  function mbTocEntries() {
+    return Array.from(document.querySelectorAll('#tocAccordion button[onclick="goToPage(this)"]')).filter(button => {
+      const start = Number(button.getAttribute('data-start') || button.getAttribute('data-page'));
+      const end = Number(button.getAttribute('data-end') || start);
+      return Number.isInteger(start) && start > 0 && Number.isInteger(end) && end >= start;
+    });
+  }
+  function mbAdjacentToc(delta) {
+    const entries = mbTocEntries();
+    const index = entries.indexOf(mbActiveTocButton);
+    return index < 0 ? null : entries[index + delta] || null;
+  }
+  function mbUpdateTocControls() {
+    const previous = document.getElementById('mbPrevToc');
+    const next = document.getElementById('mbNextToc');
+    if (previous) previous.disabled = mbStatusPending || !mbAdjacentToc(-1);
+    if (next) next.disabled = mbStatusPending || !mbAdjacentToc(1);
+  }
+  function mbMoveToc(delta) {
+    if (mbStatusPending || $('#summarySheet').hasClass('show')) return;
+    const target = mbAdjacentToc(delta);
+    if (!target) return;
+    goToPage(target);
+  }
+  function mbAddTocControls() {
+    const group = document.createElement('span');
+    group.className = 'btn-group btn-group-sm ml-2 align-items-center';
+    const previous = document.createElement('button');
+    previous.type = 'button'; previous.id = 'mbPrevToc';
+    previous.className = 'btn btn-outline-primary';
+    previous.textContent = '‹ ' + @json(__('Previous Section'));
+    previous.onclick = () => mbMoveToc(-1);
+    const next = document.createElement('button');
+    next.type = 'button'; next.id = 'mbNextToc';
+    next.className = 'btn btn-outline-primary';
+    next.textContent = @json(__('Next Section')) + ' ›';
+    next.onclick = () => mbMoveToc(1);
+    group.append(previous, next);
+    document.getElementById('fullscreenModalLabel').appendChild(group);
+    mbUpdateTocControls();
+  }
+
+  // Navigate physical pages inside the active ToC entry, without reloading the iframe.
+  let mbPageTimer = null;
+  function mbPageState() {
+    try {
+      const iframe = document.getElementById('pdfIframe');
+      const app = iframe.contentWindow.PDFViewerApplication;
+      if (!app || !app.pdfDocument || !app.pdfViewer) return null;
+      const total = app.pdfDocument.numPages;
+      const data = $('#fullscreenModal').data();
+      const start = Number(data.start), end = Number(data.end);
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) return null;
+      // A server-generated excerpt has local page numbers starting at 1.
+      // A full PDF uses the original physical page numbers.
+      const excerpt = start > 1 && total <= end - start + 1;
+      const first = excerpt ? 1 : start;
+      const last = excerpt ? total : Math.min(total, end);
+      if (first > last) return null;
+      const current = app.pdfViewer.currentPageNumber;
+      return {viewer: app.pdfViewer, current, first, last, offset: excerpt ? start - 1 : 0};
+    } catch (error) { return null; }
+  }
+  function mbUpdatePageControls() {
+    const state = mbPageState();
+    const prev = document.getElementById('mbPrevPage');
+    const next = document.getElementById('mbNextPage');
+    const label = document.getElementById('mbPagePosition');
+    if (!prev || !next || !label) return;
+    prev.disabled = !state || state.current <= state.first;
+    next.disabled = !state || state.current >= state.last;
+    label.textContent = state ? (state.current + state.offset) + ' / ' + (state.last + state.offset) : '…';
+  }
+  function mbMovePage(delta) {
+    const state = mbPageState();
+    if (!state) return;
+    const target = Math.max(state.first, Math.min(state.last, state.current + delta));
+    state.viewer.currentPageNumber = target;
+    mbUpdatePageControls();
+  }
+  function mbAddPageControls() {
+    const group = document.createElement('span');
+    group.className = 'btn-group btn-group-sm ml-2 align-items-center';
+    const previous = document.createElement('button');
+    previous.type = 'button'; previous.id = 'mbPrevPage';
+    previous.className = 'btn btn-outline-secondary';
+    previous.textContent = '‹ ' + @json(__('Previous PDF Page'));
+    previous.onclick = () => mbMovePage(-1);
+    const position = document.createElement('span');
+    position.id = 'mbPagePosition'; position.className = 'small px-2 text-nowrap';
+    position.setAttribute('aria-live', 'polite');
+    const next = document.createElement('button');
+    next.type = 'button'; next.id = 'mbNextPage';
+    next.className = 'btn btn-outline-secondary';
+    next.textContent = @json(__('Next PDF Page')) + ' ›';
+    next.onclick = () => mbMovePage(1);
+    group.append(previous, position, next);
+    document.getElementById('fullscreenModalLabel').appendChild(group);
+    clearInterval(mbPageTimer);
+    mbUpdatePageControls();
+    mbPageTimer = setInterval(mbUpdatePageControls, 300);
+  }
+  function mbStopPageControls() {
+    clearInterval(mbPageTimer);
+    mbPageTimer = null;
+  }
+
   function goToPage(button) {
+    if (mbStatusPending) return;
+    mbActiveTocButton = button;
     // Read attributes
     var idx = button.getAttribute('data-idx');
     var page  = button.getAttribute('data-page');   // single anchor page
@@ -190,23 +303,29 @@ a.badge.badge-olive:focus {
     // console.log("Go to page:", "idx", idx, "Page:", page, "Start:", start, "End:", end, "RF:", rf, "RID:", rid, "Status:", status, "start_time", start_time, "end_time", end_time); // debugging
 
     // Keep values on the modal instance for the lifecycle
-    $('#fullscreenModal').appendTo(document.body).data({ idx:idx, page: page, start: start, end: end, rf: rf, rid: rid, status: status });
+    $('#fullscreenModal').appendTo(document.body).data({ idx:idx, page: page, start: start, end: end, rf: rf, rid: rid, status: status, start_time: start_time, end_time: end_time });
 
-    $('#fullscreenModal')
-      .off('shown.bs.modal.pdf hidden.bs.modal.pdf')
-      .on('shown.bs.modal.pdf', function () {
-        var data = $(this).data();
+    const $readerModal = $('#fullscreenModal');
+    function renderActiveToc() {
+        var data = $readerModal.data();
         var viewerUrl = buildViewerUrl(data.rf, data.rid, data.start, data.end);
 
         document.getElementById('pdfIframe').src = viewerUrl;
         document.getElementById('fullscreenModalLabel').textContent =
           (data.start === data.end)
-            ? ('Page ' + data.start)
-            : ('Pages ' + data.start + '–' + data.end);
+            ? (@json(__('Page')) + ' ' + data.start)
+            : (@json(__('Pages')) + ' ' + data.start + '–' + data.end);
 
+        const entryTitle = button.getAttribute('data-mb-toc-title');
+        if (entryTitle) {
+          const title = document.createElement('span');
+          title.className = 'small text-muted ml-2';
+          title.textContent = entryTitle;
+          document.getElementById('fullscreenModalLabel').appendChild(title);
+        }
         document.getElementById('fullscreenModalLabel').innerHTML +=
             " <img src='{{ config('app.url','/mindbridger') }}/image/ai-assistant.png' " +
-            " class='zoom img-icon-pointer ml-2' alt='AI Assistant' " +
+            " class='zoom img-icon-pointer ml-2' alt='{{ __('AI Assistant') }}' " +
             " data-toggle='modal' data-target='#aiModal' " +
             " data-rid='{{ $book->rid }}' data-start='" + start +"' data-end='" + end + "'> ";
         
@@ -220,29 +339,9 @@ a.badge.badge-olive:focus {
         document.getElementById('fullscreenModalLabel').innerHTML +=
             " <button id='resetButton' type='button' class='btn btn-danger ml-2' style='margin-left:10px;display:none;' onClick=section_status_change('none')>{{ __('Reset') }}</button>";
 
-        if (status == 'in_progress') {
-            let displayTime = start_time.slice(0, 16); 
-            document.getElementById('fullscreenModalLabel').innerHTML += " &nbsp; <span style='margin-left:10x;' class='small'>" + displayTime + " ~ </span>";
-        } else if (status == 'completed') {
-            let sTime = start_time.slice(0, 16); 
-            let eTime = end_time.slice(0, 16); 
-            document.getElementById('fullscreenModalLabel').innerHTML += " &nbsp; <span style='margin-left:10x;' class='small'>" + sTime + " ~ " + eTime + "</span>";
-        } 
-
-        // Button display according to the status of the section    
-        $(document).ready(function () {
-            if(status == '' || status =='none') {
-                $('#startButton').show();
-                $('#finishButton').hide();
-            } else if(status == 'in_progress') {
-                $('#startButton').hide();
-                $('#finishButton').show(); 
-            } else if(status == 'completed') {
-                $('#startButton').hide();
-                $('#finishButton').hide(); 
-                $('#resetButton').show(); 
-            }
-        });
+        document.getElementById('fullscreenModalLabel').innerHTML +=
+            " <span id='mbSectionTimes' class='small ml-2'></span>";
+        mbRenderSectionStatus();
 
         document.getElementById('fullscreenModalLabel').innerHTML +=
             " <button id='openSummaryBtn' type='button' class='btn btn-olive btn-sm ml-2' onclick='openSummarySheet()'>" +
@@ -260,9 +359,9 @@ a.badge.badge-olive:focus {
         langSelect.id = 'bilingualTargetLanguage';
         langSelect.className = 'custom-select custom-select-sm ml-2';
         langSelect.style.cssText = 'width:auto;max-width:220px;vertical-align:middle;font-size:0.85rem;';
-        langSelect.setAttribute('aria-label', 'Choose bilingual translation language');
+        langSelect.setAttribute('aria-label', @json(__('Choose bilingual translation language')));
         const languageChoices = [
-            ['', '🌐 Bilingual read…'],
+            ['', '🌐 ' + @json(__('Bilingual read…'))],
             ['id', 'Indonesian / Bahasa Indonesia'],
             ['ko', 'Korean / 한국어'],
             ['en', 'English'],
@@ -298,43 +397,104 @@ a.badge.badge-olive:focus {
         const currentUiLang = String(@json($readerCurrentLocale)).toLowerCase().split(/[-_]/)[0];
         const preferredOption = Array.from(langSelect.options).find(o => o.value === currentUiLang);
         if (preferredOption) langSelect.insertBefore(preferredOption, langSelect.options[1]);
-        langSelect.title = 'Choose a bilingual language (current display language: ' + currentUiLang + ')';
+        langSelect.title = @json(__('Choose bilingual translation language')) + ' (' + currentUiLang + ')';
         aiTrigger.insertAdjacentElement('afterend', langSelect);
         }
-      })
+        @if($historyTocMode)
+        mbRenderSectionStatus();
+        @endif
+        mbAddTocControls();
+        mbAddPageControls();
+    }
+    $readerModal.off('shown.bs.modal.pdf hidden.bs.modal.pdf')
+      .on('shown.bs.modal.pdf', renderActiveToc)
       .on('hidden.bs.modal.pdf', function () {
+        mbStopPageControls();
+        mbActiveTocButton = null;
         document.getElementById('pdfIframe').src = 'about:blank'; // free resources
-      })
-      .modal('show');
+      });
+    // Switching entries loads only the new PDF range, keeping the modal open.
+    if ($readerModal.hasClass('show')) {
+        $('#summaryText').removeData('fetch-token');
+        renderActiveToc();
+    } else {
+        $readerModal.modal('show');
+    }
   }
 
-// change the section's status of the reading history
-  function section_status_change(st) {
-    var data = $('#fullscreenModal').data();
-    if(st == 'none') {
-        if(!confirm("{{ __('Do you want to reset the section status?') }}")) {
-            return false;
-        }
+// Update the modal controls and ToC from the authoritative saved JSON.
+  let mbStatusPending = false;
+  function mbRenderSectionStatus() {
+    const data = $('#fullscreenModal').data();
+    const status = data.status || 'none';
+    $('#startButton').toggle(status === 'none');
+    $('#finishButton').toggle(status === 'in_progress');
+    $('#resetButton').toggle(status === 'completed');
+    const start = String(data.start_time || '').slice(0, 16);
+    const end = String(data.end_time || '').slice(0, 16);
+    $('#mbSectionTimes').text(status === 'in_progress' ? start + ' ~ ' :
+        status === 'completed' ? start + ' ~ ' + end : '');
+    $('#startButton, #finishButton, #resetButton').prop('disabled', mbStatusPending);
+    mbUpdateTocControls();
+  }
+  function mbApplySectionStatus(idx, section) {
+    const state = {
+      status: section.status || 'none',
+      start_time: section.start_time || '',
+      end_time: section.end_time || ''
+    };
+    $('#tocAccordion button[data-idx]').filter(function () {
+      return String(this.getAttribute('data-idx')) === String(idx);
+    }).each(function () {
+      Object.keys(state).forEach(key => {
+        $(this).attr('data-' + key, state[key]).data(key, state[key]);
+      });
+    });
+    $('#tocAccordion [data-mb-status-idx]').filter(function () {
+      return String(this.getAttribute('data-mb-status-idx')) === String(idx);
+    }).each(function () {
+      $(this).removeClass('badge-warning badge-success')
+        .addClass(state.status === 'in_progress' ? 'badge-warning' : state.status === 'completed' ? 'badge-success' : '')
+        .text(state.status === 'in_progress' ? @json(__('Reading..')) : state.status === 'completed' ? @json(__('Done :)')) : '');
+    });
+    const $modal = $('#fullscreenModal');
+    if (String($modal.data('idx')) === String(idx)) {
+      $modal.data(state);
+      mbRenderSectionStatus();
     }
+  }
+  function section_status_change(st) {
+    if (mbStatusPending) return;
+    const idx = $('#fullscreenModal').data('idx');
+    if (idx == null || idx === '') return;
+    if (st === 'none' && !confirm(@json(__('Do you want to reset the section status?')))) return;
+    mbStatusPending = true;
+    mbRenderSectionStatus();
     $.ajax({
-        url: "{{ route('reading_history.section_set_status', ['book' => $book->id]) }}",
-        type: "POST",
-        data: {
-            _token: "{{ csrf_token() }}",
-            idx: data.idx,              // ToC index
-            status: st,          // New status
-        },
-        success: function (response) {
-            console.log("Status updated:", response);
-            if(st == 'completed') window.location.href = window.location.pathname; // don't have to reload the page
-            else {
-                window.location.href = window.location.pathname + "?idx=" + data.idx;
-            }
-        },
-        error: function (xhr) {
-            console.error(xhr.responseText);
-            alert("Error updating section status.");
+      url: "{{ route('reading_history.section_set_status', ['book' => $book->id]) }}",
+      type: 'POST',
+      dataType: 'json',
+      data: { _token: @json(csrf_token()), idx: idx, status: st },
+      success: function (response) {
+        let history = response.history && response.history.historyData;
+        if (typeof history === 'string') {
+          try { history = JSON.parse(history); } catch (error) { history = null; }
         }
+        const section = history && history[idx];
+        if (!response.success || !section || section.status !== st) {
+          alert(@json(__('Error updating section status.')));
+          return;
+        }
+        mbApplySectionStatus(idx, section);
+      },
+      error: function (xhr) {
+        console.error(xhr.responseText);
+        alert(@json(__('Error updating section status.')));
+      },
+      complete: function () {
+        mbStatusPending = false;
+        mbRenderSectionStatus();
+      }
     });
   }
 </script>
@@ -348,7 +508,7 @@ a.badge.badge-olive:focus {
 
         if (idx) {
             // Find button with that idx
-            let btn = document.querySelector(`[data-idx="${idx}"]`);
+            let btn = Array.from(document.querySelectorAll('#tocAccordion button[onclick="goToPage(this)"]')).find(b => b.getAttribute('data-idx') === idx);
             if (btn) {
                 goToPage(btn);  // or btn.click()
             }
@@ -1064,7 +1224,7 @@ a.badge.badge-olive:focus {
                                                 data-summary="{{ $summary }}"
                                             >
 
-                                                {{ $ch['title'] }}
+                                                <span data-mb-status-idx="{{ $ch['idx'] }}" class="badge {{ $ch['status'] === 'in_progress' ? 'badge-warning' : ($ch['status'] === 'completed' ? 'badge-success' : '') }}">{{ $ch['status'] === 'in_progress' ? __('Reading..') : ($ch['status'] === 'completed' ? __('Done :)') : '') }}</span> {{ $ch['title'] }}
                                                 <span class="badge badge-secondary ml-2">
                                                     @if($startPage !== $endPage)
                                                         pp. {{ $startPage }}–{{ $endPage }}
@@ -1092,7 +1252,7 @@ a.badge.badge-olive:focus {
                                             }
                                             ?>
                                             <span class="btn" style="pointer-events: none; cursor: default;">
-                                                {!! $summaryBadge !!} {!! $badge !!} {{ $ch['title'] }}
+                                                {!! $summaryBadge !!} <span data-mb-status-idx="{{ $ch['idx'] }}" class="badge {{ $ch['status'] === 'in_progress' ? 'badge-warning' : ($ch['status'] === 'completed' ? 'badge-success' : '') }}">{{ $ch['status'] === 'in_progress' ? __('Reading..') : ($ch['status'] === 'completed' ? __('Done :)') : '') }}</span> {{ $ch['title'] }}
                                                 <span class="badge badge-secondary ml-2">
                                                     @if($startPage !== $endPage)
                                                         pp. {{ $startPage }}–{{ $endPage }}
@@ -1117,6 +1277,7 @@ a.badge.badge-olive:focus {
                                                 data-start_time="{{ $start_time }}"
                                                 data-end_time="{{ $end_time }}"
                                                 data-summary="{{ $summary }}"
+                                                data-mb-toc-title="{{ $ch['title'] }}"
                                                 onclick="goToPage(this)"
                                             >
                                                 {{ __('Go to page') }}
@@ -1154,7 +1315,7 @@ a.badge.badge-olive:focus {
                                                 @if(($child['level'] ?? 2) > 2)
                                                 <span class="text-muted mr-2" style="display:inline-block; width: {{ (($child['level']-2)*14) }}px;"></span>
                                                 @endif
-                                                {!! $summaryBadge !!} {!! $badge !!} {{ $child['title'] }}
+                                                {!! $summaryBadge !!} <span data-mb-status-idx="{{ $child['idx'] }}" class="badge {{ $child['status'] === 'in_progress' ? 'badge-warning' : ($child['status'] === 'completed' ? 'badge-success' : '') }}">{{ $child['status'] === 'in_progress' ? __('Reading..') : ($child['status'] === 'completed' ? __('Done :)') : '') }}</span> {{ $child['title'] }}
                                             </span>
 
                                             @if(!is_null($child['page']))
@@ -1169,6 +1330,7 @@ a.badge.badge-olive:focus {
                                                     data-start_time="{{ $child['start_time'] }}"
                                                     data-end_time="{{ $child['end_time'] }}"
                                                     data-summary="{{ $child['summary'] }}"
+                                                    data-mb-toc-title="{{ $child['title'] }}"
                                                     onclick="goToPage(this)"
                                                 >
                                                 @if($cStart !== $cEnd)
@@ -1315,7 +1477,9 @@ a.badge.badge-olive:focus {
         $(this).data('end', end);
 
         // ✅ If already loaded, skip reload
-        if ($body.data('loaded')) return;
+        if ($body.data('loadedKey') === `${start}:${end}`) return;
+        $body.removeData('loadedKey');
+        $('#saveAiBtn').prop('disabled', true);
 
         $body.html("<p class='text-muted'>Fetching {{__("AI explanation")}}...</p>");
 
@@ -1323,7 +1487,12 @@ a.badge.badge-olive:focus {
         console.log("A:",start,end);
     });
 
+    let mbAiRequest = 0;
+    function escapeAIText(value) { return $('<div>').text(String(value ?? '')).html(); }
     function fetchAiData(start, end, $body) {
+        const requestId = ++mbAiRequest;
+        $body.removeData('loadedKey');
+        $('#saveAiBtn').prop('disabled', true);
         $.ajax({
             url: "{{ route('reading_history.section_ai', $book->id) }}",
             type: 'POST',
@@ -1333,6 +1502,7 @@ a.badge.badge-olive:focus {
                 end_page: end
             },
             success: function(response) {
+                if (requestId !== mbAiRequest) return;
                 if (response.meta_data && response.meta_data.explanation) {
                     let explanation = `
                         <div class='p-3'>
@@ -1340,16 +1510,16 @@ a.badge.badge-olive:focus {
                                 <i class='fas fa-robot text-primary mr-2'></i>{{__("AI explanation")}}
                             </h5>
                             <div class='border rounded p-3 bg-light mb-4'>
-                                <p style='white-space: pre-wrap;'>${response.meta_data.explanation}</p>
+                                <p style='white-space: pre-wrap;'>${escapeAIText(response.meta_data.explanation)}</p>
                             </div>
                         </div>
                     `;
 
                     let questionsHtml = "<h5>{{__("True/False Questions")}}</h5><ol>";
-                    response.meta_data.questions.forEach((q, i) => {
+                    (Array.isArray(response.meta_data.questions) ? response.meta_data.questions : []).forEach((q, i) => {
                         questionsHtml += `
                             <li class="mb-3">
-                                <span>${q.q}</span><br>
+                                <span>${escapeAIText(q.q)}</span><br>
                                 <button class="btn btn-sm btn-outline-success mr-2" onclick="checkAnswer(${i}, true)">{{__("True")}}</button>
                                 <button class="btn btn-sm btn-outline-danger" onclick="checkAnswer(${i}, false)">{{__("False")}}</button>
                                 <div id="answerBox-${i}" class="mt-2" style="display:none;"></div>
@@ -1361,19 +1531,20 @@ a.badge.badge-olive:focus {
                     $body.html(explanation + questionsHtml);
 
                     // Save correct answers
-                    window.correctAnswers = response.meta_data.questions.map(q => q.answer);
+                    window.correctAnswers = (Array.isArray(response.meta_data.questions) ? response.meta_data.questions : []).map(q => q.answer);
 
                     // Enable Save button
                     $('#saveAiBtn').prop('disabled', false);
 
                     // Mark as loaded
-                    $body.data('loaded', true);
+                    $body.data('loadedKey', `${start}:${end}`);
                 } else {
                     $body.html("<p class='text-danger'>No explanation found.</p>");
                     $('#saveAiBtn').prop('disabled', true);
                 }
             },
             error: function(xhr) {
+                if (requestId !== mbAiRequest) return;
                 if (xhr.status === 404) {
                     $body.html("<p class='text-danger'>PDF Text is not available :(</p>");
                 } else {
@@ -1389,7 +1560,7 @@ a.badge.badge-olive:focus {
         let $body  = $('#aiModalBody');
 
         // Reset loaded flag
-        $body.removeData('loaded');
+        $body.removeData('loadedKey');
 
         // Get saved start/end from modal
         let start = $modal.data('start');

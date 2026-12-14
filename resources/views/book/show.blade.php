@@ -83,6 +83,72 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     return viewerBase + q + hash;
   }
 
+
+  // Navigate the current PDF.js document without reloading the iframe.
+  let mbPageTimer = null;
+  function mbPageState() {
+    try {
+      const iframe = document.getElementById('pdfIframe');
+      const app = iframe.contentWindow.PDFViewerApplication;
+      if (!app || !app.pdfDocument || !app.pdfViewer) return null;
+      const total = app.pdfDocument.numPages;
+      const data = $('#fullscreenModal').data();
+      const start = Number(data.start), end = Number(data.end);
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) return null;
+      // A server-generated excerpt has local page numbers starting at 1.
+      // A full PDF uses the original physical page numbers.
+      const excerpt = start > 1 && total <= end - start + 1;
+      const first = excerpt ? 1 : start;
+      const last = excerpt ? total : Math.min(total, end);
+      if (first > last) return null;
+      const current = app.pdfViewer.currentPageNumber;
+      return {viewer: app.pdfViewer, current, first, last, offset: excerpt ? start - 1 : 0};
+    } catch (error) { return null; }
+  }
+  function mbUpdatePageControls() {
+    const state = mbPageState();
+    const prev = document.getElementById('mbPrevPage');
+    const next = document.getElementById('mbNextPage');
+    const label = document.getElementById('mbPagePosition');
+    if (!prev || !next || !label) return;
+    prev.disabled = !state || state.current <= state.first;
+    next.disabled = !state || state.current >= state.last;
+    label.textContent = state ? (state.current + state.offset) + ' / ' + (state.last + state.offset) : '…';
+  }
+  function mbMovePage(delta) {
+    const state = mbPageState();
+    if (!state) return;
+    const target = Math.max(state.first, Math.min(state.last, state.current + delta));
+    state.viewer.currentPageNumber = target;
+    mbUpdatePageControls();
+  }
+  function mbAddPageControls() {
+    const group = document.createElement('span');
+    group.className = 'btn-group btn-group-sm ml-2 align-items-center';
+    const previous = document.createElement('button');
+    previous.type = 'button'; previous.id = 'mbPrevPage';
+    previous.className = 'btn btn-outline-secondary';
+    previous.textContent = '‹ ' + @json(__('Previous Page'));
+    previous.onclick = () => mbMovePage(-1);
+    const position = document.createElement('span');
+    position.id = 'mbPagePosition'; position.className = 'small px-2 text-nowrap';
+    position.setAttribute('aria-live', 'polite');
+    const next = document.createElement('button');
+    next.type = 'button'; next.id = 'mbNextPage';
+    next.className = 'btn btn-outline-secondary';
+    next.textContent = @json(__('Next Page')) + ' ›';
+    next.onclick = () => mbMovePage(1);
+    group.append(previous, position, next);
+    document.getElementById('fullscreenModalLabel').appendChild(group);
+    clearInterval(mbPageTimer);
+    mbUpdatePageControls();
+    mbPageTimer = setInterval(mbUpdatePageControls, 300);
+  }
+  function mbStopPageControls() {
+    clearInterval(mbPageTimer);
+    mbPageTimer = null;
+  }
+
   function goToPage(button) {
     // Read attributes
     var idx = button.getAttribute('data-idx');
@@ -110,15 +176,15 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         // Build header controls with DOM APIs (avoid injecting page values into HTML).
         const heading = document.getElementById('fullscreenModalLabel');
         heading.textContent = Number(data.start) === Number(data.end)
-          ? ('Page ' + data.start)
-          : ('Pages ' + data.start + '–' + data.end);
+          ? (@json(__('Page')) + ' ' + data.start)
+          : (@json(__('Pages')) + ' ' + data.start + '–' + data.end);
 
         // Preserve the original AI Assistant button (summary + five T/F questions).
         const aiIcon = document.createElement('img');
         aiIcon.src = @json($readerAiIconUrl);
         aiIcon.className = 'zoom img-icon-pointer ml-2';
-        aiIcon.alt = 'AI Assistant';
-        aiIcon.title = 'AI summary and quiz';
+        aiIcon.alt = @json(__('AI Assistant'));
+        aiIcon.title = @json(__('AI summary and quiz'));
         aiIcon.style.cursor = 'pointer';
         aiIcon.setAttribute('data-toggle', 'modal');
         aiIcon.setAttribute('data-target', '#aiModal');
@@ -132,9 +198,9 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         langSelect.id = 'bilingualTargetLanguage';
         langSelect.className = 'custom-select custom-select-sm ml-2';
         langSelect.style.cssText = 'width:auto;max-width:220px;vertical-align:middle;font-size:0.85rem;';
-        langSelect.setAttribute('aria-label', 'Choose bilingual translation language');
+        langSelect.setAttribute('aria-label', @json(__('Choose bilingual translation language')));
         const languageChoices = [
-            ['', '🌐 Bilingual read…'],
+            ['', '🌐 ' + @json(__('Bilingual read…'))],
             ['id', 'Indonesian / Bahasa Indonesia'],
             ['ko', 'Korean / 한국어'],
             ['en', 'English'],
@@ -170,12 +236,14 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         const currentUiLang = String(@json($readerCurrentLocale)).toLowerCase().split(/[-_]/)[0];
         const preferredOption = Array.from(langSelect.options).find(o => o.value === currentUiLang);
         if (preferredOption) langSelect.insertBefore(preferredOption, langSelect.options[1]);
-        langSelect.title = 'Choose a bilingual language (current display language: ' + currentUiLang + ')';
+        langSelect.title = @json(__('Choose bilingual translation language')) + ' (' + currentUiLang + ')';
         heading.appendChild(langSelect);
 
             
+        mbAddPageControls();
       })
       .on('hidden.bs.modal.pdf', function () {
+        mbStopPageControls();
         document.getElementById('pdfIframe').src = 'about:blank'; // free resources
       })
       .modal('show');
@@ -217,7 +285,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
         if (idx) {
             // Find button with that idx
-            let btn = document.querySelector(`[data-idx="${idx}"]`);
+            let btn = Array.from(document.querySelectorAll('#tocAccordion button[onclick="goToPage(this)"]')).find(b => b.getAttribute('data-idx') === idx);
             if (btn) {
                 goToPage(btn);  // or btn.click()
             }
