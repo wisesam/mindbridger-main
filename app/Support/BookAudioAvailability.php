@@ -17,7 +17,10 @@ final class BookAudioAvailability
 
     public static function diagnosticsVisible(): bool
     {
-        // Do not expose server paths or subprocess output to remote readers.
+        if (request()->query('audio_debug') === '1' && auth()->check() && auth()->user()->isAdmin()) {
+            return true;
+        }
+        // Preserve the existing local developer check.
         return (bool) config('app.debug') && app()->environment('local')
             && in_array(request()->server('REMOTE_ADDR'), ['127.0.0.1', '::1'], true);
     }
@@ -38,7 +41,7 @@ final class BookAudioAvailability
             $id = hash('sha256', serialize([
                 php_uname('n'), PHP_SAPI, config('book_audio.ffmpeg'), $python, $script, filemtime($script), getenv('PATH')
             ]));
-            return (bool) Cache::remember('mb-audio-probe-v2:' . $id, 60, function () use ($python, $script) {
+            return (bool) Cache::remember('mb-audio-probe-v3:' . $id, 60, function () use ($python, $script) {
                 $probe = self::process([$python, $script, '--check']);
                 $probe->setTimeout(8);
                 $probe->run();
@@ -65,7 +68,7 @@ final class BookAudioAvailability
             $key = (string) config('book_audio.key');
             if ($key !== '') $value = str_replace($key, '[redacted]', $value);
             $value = preg_replace('/sk-[A-Za-z0-9_-]+/', '[redacted]', $value);
-            return mb_substr(trim($value), 0, 1200);
+            return substr(trim($value), 0, 1200);
         };
         $python = trim((string) config('book_audio.python'));
         $script = base_path('scripts/book_audio.py');
@@ -74,6 +77,13 @@ final class BookAudioAvailability
         $scriptOk = is_file($script) && is_readable($script);
         $proc = function_exists('proc_open');
         $symfony = class_exists(Process::class);
+        $add('Laravel configuration cache', null, app()->configurationIsCached()
+            ? 'Cached. Run php artisan config:clear after changing interpreter settings.'
+            : 'Not cached');
+        $candidate = base_path('.venv-audio-315/' . (PHP_OS_FAMILY === 'Windows' ? 'Scripts/python.exe' : 'bin/python'));
+        $found = @is_file($candidate) && @is_executable($candidate);
+        $add('Project Python 3.15 environment (optional)', $found ? true : null,
+            $safe($candidate) . ($found ? ' (executable)' : ' (missing or inaccessible to PHP)'));
         $add('BOOK_AUDIO_ENABLED', $enabled, $enabled ? 'Enabled' : 'Set BOOK_AUDIO_ENABLED=true');
         $add('OpenAI API key', $keyPresent, $keyPresent ? 'Configured (hidden)' : 'Missing');
         $add('Configured Python command', $python !== '', $safe($python));
@@ -99,7 +109,7 @@ final class BookAudioAvailability
                 $add('Python execution', $ok, $detail);
                 [$ok, $detail] = $run([$python, '-c', 'import sys; print(sys.executable); print(sys.version); sys.exit(0 if sys.version_info >= (3,10) else 1)']);
                 $add('Python version >= 3.10', $ok, $detail);
-                [$ok, $detail] = $run([$python, '-c', 'import websockets; print(websockets.__version__)']);
+                [$ok, $detail] = $run([$python, '-c', 'import websockets; from websockets.sync.client import connect; print(websockets.__version__)']);
                 $add('Python websockets import', $ok, $detail);
             }
             if ($python !== '' && $scriptOk) {

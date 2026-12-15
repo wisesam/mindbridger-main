@@ -51,6 +51,39 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
 @extends('layouts.root')
 @section('content')
+{{-- Available even when the reader itself is unavailable. --}}
+@if ($isAdmin)
+    @if (request()->query('audio_debug') === '1')
+        @php
+            try {
+                $mbReport = \App\Support\BookAudioAvailability::diagnostics();
+            } catch (\Throwable $e) {
+                $mbReport = ['ready' => false, 'checks' => []];
+            }
+        @endphp
+        <details open class="container alert {{ $mbReport['ready'] ? 'alert-success' : 'alert-warning' }} my-2" style="max-height:55vh;overflow:auto">
+            <summary style="cursor:pointer;font-weight:600">
+                Audio diagnostics · {{ $mbReport['ready'] ? 'Server ready' : 'Audio unavailable' }}
+            </summary>
+            @forelse ($mbReport['checks'] as $mbCheck)
+                <div class="mt-2">
+                    <strong>{{ $mbCheck['ok'] === null ? 'INFO' : ($mbCheck['ok'] ? 'OK' : 'FAILED') }} · {{ $mbCheck['name'] }}</strong>
+                    @if (strlen((string) $mbCheck['detail']))
+                        <pre class="mb-0" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ $mbCheck['detail'] }}</pre>
+                    @endif
+                </div>
+            @empty
+                <p>Verify app/Support/BookAudioAvailability.php and check the Laravel log.</p>
+            @endforelse
+            <a href="{{ request()->fullUrlWithoutQuery(['audio_debug']) }}">Close diagnostics</a>
+        </details>
+    @else
+        <div class="container text-right">
+            <a class="small" href="{{ request()->fullUrlWithQuery(['audio_debug' => '1']) }}">Audio diagnostics</a>
+        </div>
+    @endif
+@endif
+
 <!-- FontAwesome CDN -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
