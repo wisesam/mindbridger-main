@@ -19,6 +19,7 @@
     }
 
 // Bilingual Reader: share the same endpoint as the working Book page.
+$readerSourceLang = config('book_audio.languages', [])[(string) $book->c_lang] ?? 'auto';
 $readerTranslationUrl = route('book.bilingual.translate', ['book' => $book->id]);
 $readerCurrentLocale = app()->getLocale();
 $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
@@ -1589,6 +1590,14 @@ a.badge.badge-olive:focus {
 #bilingualReaderModal #subtitle { font-size:.9rem; color:#64748b; }
 #bilingualReaderModal main { max-width:980px; margin:0 auto; padding:0 18px 45px; }
 #bilingualReaderModal .page { margin:28px 0 10px; font-size:1.03rem; color:#334155; border-bottom:2px solid #cbd5e1; padding-bottom:8px; }
+#bilingualReaderModal .mb-audio-bar {display:flex;flex-wrap:wrap;gap:6px;width:100%;align-items:center;margin-top:4px}
+#bilingualReaderModal [data-narrate] {border:1px solid #bfd3ed;border-radius:8px;background:#eef5ff;color:#174985;padding:7px 10px;min-height:38px;font:600 14px/1.3 system-ui;cursor:pointer}
+#bilingualReaderModal [data-narrate="translation"] {color:#115e59;background:#e6faf4;border-color:#a9dfd4}
+#bilingualReaderModal [data-narrate][aria-pressed="true"] {background:#164e63;color:white}
+#bilingualReaderModal [data-narrate]:disabled {opacity:.55;cursor:default}
+#bilingualReaderModal .mb-audio-status {font:500 12px/1.3 system-ui;color:#475569}
+#bilingualReaderModal .mb-speaking {background:#fef3b6;border-radius:4px;box-shadow:0 0 0 3px #fef3b6}
+@media print {#bilingualReaderModal .mb-audio-bar {display:none}}
 #bilingualReaderModal .language-head { font-weight:700; color:#475569; padding:10px 2px; }
 #bilingualReaderModal .pair { background:white; border:1px solid #e2e8f0; border-radius:9px; padding:12px 16px; margin:14px 0; break-inside:avoid; }
 #bilingualReaderModal .original { display:block; white-space:pre-wrap; font-weight:600; }
@@ -1646,6 +1655,13 @@ a.badge.badge-olive:focus {
    <button type="button" class="mb-reader-close-btn" data-dismiss="modal" aria-label="Close bilingual reader"><span>{{ __('Close') }}</span><span class="close-x" aria-hidden="true">&times;</span></button>
 </div>
    <div id="loadingIndicator" class="loading-indicator" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="progress">Preparing PDF text…</span></div>
+@if (\App\Support\BookAudioAvailability::ready())
+   <div class="mb-audio-bar" role="group" aria-label="Read aloud">
+    <button type="button" data-narrate="original" disabled>▶ Play · Original</button>
+    <button type="button" data-narrate="translation" disabled>▶ Play · Translation</button>
+    <span class="mb-audio-status" role="status" aria-live="polite"></span>
+   </div>
+   @endif
   </div>
   <div class="modal-body"><main><div class="language-head">Original PDF text ↓ <span id="targetHeading"></span></div>
    <div id="loadingPlaceholder" class="loading-placeholder" role="status"><span class="spinner" aria-hidden="true"></span> Reading PDF and generating bilingual text…</div><div id="readerContent"></div>
@@ -1660,6 +1676,8 @@ a.badge.badge-olive:focus {
   const config = {
     bookTitle: @json($book->title),
     translationUrl: @json($readerTranslationUrl),
+    audioMember: @json(Auth::check()),
+    sourceLang: @json($readerSourceLang),
     csrf: @json(csrf_token()),
     // The project's language helper returns the ccode. The `&& !session('refreshed')`
     // expression is a boolean and is therefore NOT a suitable language-code value.
@@ -1672,6 +1690,7 @@ a.badge.badge-olive:focus {
     fr: 'French', es: 'Spanish', vi: 'Vietnamese', ru: 'Russian'
   };
 
+  @include('shared.reader_audio')
   let activeRun = 0;
 
   // Select is recreated each time the PDF fullscreen modal is shown.
@@ -1697,6 +1716,7 @@ a.badge.badge-olive:focus {
   let controller = null;
   let previousFocus = null;
   $reader.on('hide.bs.modal', function () {
+    narration.stop();
     ++activeRun;
     if (controller) controller.abort();
     controller = null;
@@ -1944,7 +1964,7 @@ a.badge.badge-olive:focus {
     if (!Array.isArray(data.translations) || data.translations.length !== batch.length) {
       throw new Error('The translation response did not match the requested sentences.');
     }
-    return data.translations;
+    return data.translations.map((item, i) => ({...item, audioKey:(data.audio_keys || [])[i] || ''}));
   }
 
   function appendRows(doc, container, sourceSegments, translations, target) {
@@ -1956,6 +1976,7 @@ a.badge.badge-olive:focus {
       const targetText = translated.already_target ? source : (translated.translated || '');
       if (!String(targetText).trim()) return;
       const row = popupElement(doc, 'div', 'pair');
+      row.dataset.audioKey = translated.audioKey || '';
       row.appendChild(popupElement(doc, 'div', 'original', source));
       const translation = popupElement(doc, 'div', 'translation', targetText);
       translation.setAttribute('lang', target);
@@ -1963,6 +1984,7 @@ a.badge.badge-olive:focus {
       container.appendChild(row);
       displayed++;
     });
+    narration.render();
     return displayed;
   }
 
@@ -2046,6 +2068,7 @@ a.badge.badge-olive:focus {
     controller = new AbortController();
     const signal = controller.signal;
     const doc = buildModal(target, start, end);
+    narration.reset(target);
     const container = doc.getElementById('readerContent');
     const placeholder = doc.getElementById('loadingPlaceholder');
     const myRun = ++activeRun;
@@ -2094,7 +2117,7 @@ a.badge.badge-olive:focus {
       readerStatus(doc, 'Could not complete the bilingual reading.', 'failed');
       addNotice(doc, container, error.message || 'Unknown error', 'notice error');
       console.error('MindBridger bilingual reader:', error);
-    }
+    } finally { if (myRun === activeRun) narration.finish(); }
   }
 })();
 </script>
@@ -2109,7 +2132,7 @@ a.badge.badge-olive:focus {
                 <span aria-hidden="true">&times;</span>
                 </button>
             </div>
-
+            @include('shared.reader_audio_debug')
             <div class="modal-body" id="metaModalBody">
                 <p class="text-muted">Loading meta info...</p>
             </div>
