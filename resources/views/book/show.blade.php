@@ -224,10 +224,13 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         const preferredOption = Array.from(langSelect.options).find(o => o.value === currentUiLang);
         if (preferredOption) langSelect.insertBefore(preferredOption, langSelect.options[1]);
         langSelect.title = @json(__('Choose bilingual translation language')) + ' (' + currentUiLang + ')';
-        heading.appendChild(langSelect);
+        langSelect.options[0].textContent = @json(__('Language…'));
+        langSelect.options[0].disabled = true;
+        document.getElementById('mbTabLanguage').replaceChildren(langSelect);
 
             
         mbAddTocControls();
+        $readerModal[0].dispatchEvent(new Event('mb-reader-section'));
     }
     $readerModal.off('shown.bs.modal.pdf hidden.bs.modal.pdf')
       .on('shown.bs.modal.pdf', renderActiveToc)
@@ -647,8 +650,6 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 </div>
 <!-- end of top icons and buttons -->
 
-@include('shared.reader_audio_debug')
-
 <!-- Small Modals -->  
 <div class="container mt-0">
     <div class="row">
@@ -847,7 +848,16 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                             aria-labelledby="fullscreenModalLabel" aria-hidden="true">
                             <div class="modal-dialog modal-fullscreen" role="document">
                                 <div class="modal-content">
-                                    <div class="modal-header py-2">
+                                    <div class="mb-tabs-bar">
+  <div role="tablist" aria-label="Reading view" class="mb-tabs">
+    <button type="button" id="mbPdfTab" role="tab" aria-selected="true" aria-controls="mbPdfPanel">PDF</button>
+    <button type="button" id="mbTextTab" role="tab" aria-selected="false" aria-controls="bilingualReaderModal" tabindex="-1">{{ __('Bilingual') }}</button>
+  </div>
+  <div id="mbTabLanguage"></div>
+  <button type="button" class="mb-tabs-close" data-dismiss="modal" aria-label="{{ __('Close') }}">×</button>
+</div>
+<div id="mbPdfPanel" role="tabpanel" aria-labelledby="mbPdfTab">
+<div class="modal-header py-2">
                                         <h5 class="modal-title" id="fullscreenModalLabel">Document Viewer</h5>
                                         <button type="button" class="mb-pdf-close ml-2" data-dismiss="modal"
                                                 aria-label="Close PDF viewer">
@@ -862,6 +872,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                                             style="width:100%; height:100%; border:0;" allow="fullscreen">
                                         </iframe>
                                     </div>
+                                </div>
                                 </div>
                             </div>
                         </div>
@@ -1531,6 +1542,47 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     #bilingualReaderModal .mb-bilingual-nav > .btn { min-width: 44px; padding: 6px 10px; }
 }
 </style>
+<style>
+/* One Bootstrap dialog. Inactive panels keep their layout and scroll state. */
+#fullscreenModal > .modal-dialog > .modal-content.mb-tabs-host > #bilingualReaderModal {max-height:100%}
+#fullscreenModal > .modal-dialog {width:100%;max-width:none;height:100%;margin:0}
+#fullscreenModal > .modal-dialog > .modal-content.mb-tabs-host {
+ display:grid!important;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
+ height:100%;min-height:0;overflow:hidden;border:0;border-radius:0;
+}
+#fullscreenModal .mb-tabs-bar {display:flex;align-items:center;gap:8px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce4ee}
+#fullscreenModal .mb-tabs {display:flex;background:#edf2f7;border-radius:9px;padding:3px}
+#fullscreenModal .mb-tabs button,#fullscreenModal .mb-tabs-close {border:0;background:transparent;color:#35516b;font:600 14px/1.2 system-ui;padding:8px 14px;border-radius:7px;cursor:pointer}
+#fullscreenModal .mb-tabs button[aria-selected="true"] {background:#174b70;color:white}
+#fullscreenModal .mb-tabs-close {font-size:24px;padding:3px 9px;margin-left:auto}
+#fullscreenModal .mb-tabs-close:hover {background:#f1f5f9}
+#fullscreenModal .mb-tabs-bar button:focus-visible {outline:3px solid #3799ed;outline-offset:1px}
+#mbTabLanguage {min-width:0;flex:0 1 164px}
+#mbTabLanguage select {width:100%!important;margin:0!important}
+#fullscreenModal #mbPdfPanel,#fullscreenModal #bilingualReaderModal {
+ grid-area:2 / 1;position:relative;inset:auto;display:flex;flex-direction:column;min-height:0;min-width:0;
+ width:100%;height:100%;overflow:hidden;z-index:auto;pointer-events:auto;
+}
+#fullscreenModal .mb-tabs-host > [aria-hidden="true"] {visibility:hidden!important;pointer-events:none!important}
+#fullscreenModal #mbPdfPanel > .modal-body {flex:1;min-height:0;overflow:hidden;position:relative}
+#mbPdfPanel .modal-header {flex:none}
+#fullscreenModal #mbPdfPanel .modal-header > [data-dismiss="modal"],
+#fullscreenModal #bilingualReaderModal [aria-label="Close bilingual reader"] {display:none!important}
+#fullscreenModal #bilingualReaderModal > .modal-dialog {margin:0;width:100%;max-width:none;height:100%;min-height:0;transform:none}
+#fullscreenModal #bilingualReaderModal > .modal-dialog > .modal-content {min-height:0;height:100%;border:none}
+#fullscreenModal #bilingualReaderModal .mb-reader-header,#fullscreenModal #bilingualReaderModal .modal-header {
+ max-height:52%;overflow:auto;flex:none;
+}
+#fullscreenModal #bilingualReaderModal.mb-await-language > *:not(.mb-language-note) {display:none!important}
+#fullscreenModal .mb-language-note {margin:auto;padding:24px;text-align:center;color:#334e68;font-size:1rem}
+#fullscreenModal .mb-language-note[hidden] {display:none}
+@media(max-width:520px) {
+ #fullscreenModal .mb-tabs-bar {padding:4px;gap:4px}
+ #fullscreenModal .mb-tabs button {font-size:13px;padding:8px}
+ #fullscreenModal .mb-tabs-close {padding:4px 8px}
+ #fullscreenModal #bilingualReaderModal .mb-reader-header {padding:6px 10px}
+}
+</style>
 <div id="bilingualReaderModal" class="mb-reader-overlay" role="dialog" aria-modal="true"
      aria-hidden="true" aria-labelledby="bilingualBookTitle" aria-describedby="bilingualSubtitle">
   <div class="mb-reader-header">
@@ -1619,27 +1671,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   }
 
   // Select is recreated each time the PDF fullscreen modal is shown.
- $(document).on('change', '#bilingualTargetLanguage', function() {
-    const target = this.value;
-
-    if (!target) return;
-
-    // Automatically obtain the language name.
-    const label = this.options[this.selectedIndex].textContent;
-    targetNames[target] = label.split(' / ')[0].trim();
-
-    // Allow selecting the same language again.
-    this.value = '';
-
-    const section = $('#fullscreenModal').data();
-
-    openBilingualReader(
-        Number(section.start),
-        Number(section.end),
-        target
-    );
-});
-
+ 
   function popupElement(doc, tag, className, value) {
     const el = doc.createElement(tag);
     if (className) el.className = className;
@@ -1647,32 +1679,100 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     return el;
   }
 
-  // Keep the reader above the existing Bootstrap PDF modal without opening a new window.
-  // Move it under <body> to avoid inherited stacking contexts in the book layout.
+  const viewer = document.getElementById('fullscreenModal');
+  const pdfPanel = document.getElementById('mbPdfPanel');
+  if (!viewer || !pdfPanel) return;
   const readerModal = document.getElementById('bilingualReaderModal');
-  document.body.appendChild(readerModal);
-  let lastFocusedElement = null;
+  const controls = ['mbPdfTab','mbTextTab'].map(id => document.getElementById(id));
+  const languageSlot = document.getElementById('mbTabLanguage');
+  const note = document.createElement('p');
+  note.className = 'mb-language-note';
+  note.textContent = @json(__('Choose a language above to start bilingual reading.'));
+  readerModal.appendChild(note);
+  readerModal.classList.remove('modal','fade');
+  readerModal.setAttribute('role','tabpanel');
+  readerModal.removeAttribute('aria-modal');
+  readerModal.setAttribute('aria-labelledby','mbTextTab');
+  const host = pdfPanel.parentElement;
+  host.classList.add('mb-tabs-host');
+  host.appendChild(readerModal);
+  let bilingualTarget = null, loadedKey = null, failed = false;
   let currentAbortController = null;
-
+  const picker = () => document.getElementById('bilingualTargetLanguage');
+  function sectionKey(lang) {
+    const d = $(viewer).data();
+    return JSON.stringify([d.rid,d.rf,d.idx,Number(d.start),Number(d.end),lang]);
+  }
+  // A background translation stays valid while the same section is visible in PDF.
   function isReaderOpen() {
-    return readerModal.classList.contains('is-open');
+    return loadedKey !== null && loadedKey === sectionKey(bilingualTarget);
   }
-
-  function closeBilingualReader() {
-    if (!isReaderOpen()) return;
+  function switchView(index, focus = true) {
+    // Keep narration running while the reader views the PDF.
+    controls.forEach((tab,i) => {
+      tab.setAttribute('aria-selected',String(index === i));
+      tab.tabIndex = index === i ? 0 : -1;
+    });
+    if (focus) controls[index].focus({preventScroll:true});
+    [pdfPanel,readerModal].forEach((panel,i) => {
+      panel.setAttribute('aria-hidden',String(index !== i));
+      panel.toggleAttribute('inert',index !== i);
+    });
+    note.hidden = loadedKey !== null;
+    readerModal.classList.toggle('mb-await-language',!note.hidden);
+  }
+  function invalidateSection() {
+    ++activeRun;
+    if (currentAbortController) currentAbortController.abort();
+    currentAbortController = null;
+    loadedKey = null;
+    failed = false;
     narration.stop();
-    ++activeRun; // invalidate asynchronous work from the previous reading session
-    if (currentAbortController) {
-      currentAbortController.abort();
-      currentAbortController = null;
-    }
-    readerModal.classList.remove('is-open');
-    readerModal.setAttribute('aria-hidden', 'true');
-    if (lastFocusedElement && lastFocusedElement.isConnected) lastFocusedElement.focus();
-    else $('#fullscreenModal').trigger('focus');
+    readerModal.querySelector('#bilingualReaderContent').replaceChildren();
   }
-
-  let bilingualTarget = null;
+  function chooseView(index) {
+    if (!index) { switchView(0); return; }
+    if (loadedKey && !failed && isReaderOpen()) { switchView(1); return; }
+    const target = picker()?.value || bilingualTarget;
+    if (!target) {
+      switchView(1);
+      picker()?.focus();
+      return;
+    }
+    const d = $(viewer).data();
+    openBilingualReader(Number(d.start),Number(d.end),target);
+  }
+  controls.forEach((tab,i) => {
+    tab.addEventListener('click',() => chooseView(i));
+    tab.addEventListener('keydown',e => {
+      if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+      e.preventDefault();
+      chooseView(e.key === 'Home' ? 0 : e.key === 'End' ? 1 : 1-i);
+    });
+  });
+  languageSlot.addEventListener('change',event => {
+    const menu = event.target;
+    if (menu !== picker() || !menu.value) return;
+    targetNames[menu.value] = menu.options[menu.selectedIndex].textContent.split(' / ')[0].trim();
+    if (!failed && loadedKey === sectionKey(menu.value)) { switchView(1); return; }
+    const d = $(viewer).data();
+    openBilingualReader(Number(d.start),Number(d.end),menu.value);
+  });
+  viewer.addEventListener('mb-reader-section',() => {
+    if (loadedKey && !isReaderOpen()) {
+      invalidateSection();
+      switchView(0,false);
+    }
+    if (picker()) picker().value = bilingualTarget || '';
+  });
+  $(viewer).on('hide.bs.modal.mbTabs',event => {
+    if (event.target !== viewer) return;
+    invalidateSection();
+    bilingualTarget = null;
+    if (picker()) picker().value = '';
+    switchView(0,false);
+  });
+  switchView(0,false);
   function updateBilingualNavigation() {
     document.getElementById('mbBilingualPrev').disabled = !mbAdjacentToc(-1);
     document.getElementById('mbBilingualNext').disabled = !mbAdjacentToc(1);
@@ -1690,9 +1790,12 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
   function buildModal(target, start, end) {
     bilingualTarget = target;
+    loadedKey = sectionKey(target);
+    failed = false;
+    if (picker()) picker().value = target;
     updateBilingualNavigation();
     const doc = document;
-    if (!isReaderOpen()) lastFocusedElement = doc.activeElement;
+
     const container = doc.getElementById('bilingualReaderContent');
     container.replaceChildren(); // no stale text or CTA from an earlier section
     doc.getElementById('bilingualBookTitle').textContent = config.bookTitle;
@@ -1703,38 +1806,12 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     doc.getElementById('bilingualProgress').textContent = 'Preparing PDF text…';
     doc.getElementById('bilingualLoadingPlaceholder').hidden = false;
     doc.getElementById('bilingualReaderScroll').scrollTop = 0;
-    readerModal.classList.add('is-open');
-    readerModal.setAttribute('aria-hidden', 'false');
-    doc.getElementById('bilingualCloseButton').focus();
+    switchView(1);
     return doc;
   }
 
-  document.getElementById('bilingualCloseButton').addEventListener('click', closeBilingualReader);
-  // Capture Escape before Bootstrap closes the underlying PDF viewer.
-  document.addEventListener('keydown', function(event) {
-    if (!isReaderOpen()) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      closeBilingualReader();
-      return;
-    }
-    if (event.key === 'Tab') {
-      const focusable = Array.from(readerModal.querySelectorAll('button:not([disabled]), a[href]'))
-        .filter(element => element.getClientRects().length);
-      if (!focusable.length) return;
-      const first = focusable[0], last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !readerModal.contains(document.activeElement))) {
-        event.preventDefault(); last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !readerModal.contains(document.activeElement))) {
-        event.preventDefault(); first.focus();
-      }
-    }
-  }, true);
-  // If the PDF viewer closes, remove this overlay too.
-  $('#fullscreenModal').on('hidden.bs.modal', closeBilingualReader);
-
   function readerStatus(doc, message, state='loading') {
+    if (state === 'failed') failed = true;
     const status = doc.getElementById('bilingualLoadingIndicator');
     status.classList.toggle('done', state === 'done');
     status.classList.toggle('failed', state === 'failed');
@@ -1798,26 +1875,52 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   }
 
   async function extractLines(pdf, pageNumber) {
+    // MindBridger PDF spacing v2. A PDF.js item boundary is not a word boundary.
     const page = await pdf.getPage(pageNumber);
-    const content = await page.getTextContent();
+    const {items} = await page.getTextContent();
     const lines = [];
-    let current = '';
+    let current = '', previous = null;
 
-    content.items.forEach(item => {
-      const part = String(item.str || '');
+    function flush() {
+      lines.push(current.normalize('NFC').trim());
+      current = '';
+      previous = null;
+    }
+
+    function gapInEm(a, b) {
+      if (!a || a.dir === 'rtl' || b.dir === 'rtl' || a.dir === 'ttb' || b.dir === 'ttb') return null;
+      const t = a.transform, u = b.transform;
+      if (!t || !u || !Number.isFinite(a.width) || a.width <= 0) return null;
+      const len = Math.hypot(t[0], t[1]);
+      const nextLen = Math.hypot(u[0], u[1]);
+      const em = Math.min(Math.hypot(t[2], t[3]), Math.hypot(u[2], u[3]));
+      if (!(len > 0 && nextLen > 0 && em > 0)) return null;
+      const x = t[0] / len, y = t[1] / len;
+      const dx = u[4] - t[4], dy = u[5] - t[5];
+      if ((x * u[0] + y * u[1]) / nextLen < 0.98 ||
+          Math.abs(dx * y - dy * x) > 0.35 * em) return null;
+      const gap = (dx * x + dy * y - a.width) / em;
+      return Number.isFinite(gap) && gap >= -0.35 ? gap : null;
+    }
+
+    for (const item of items) {
+      const part = String(item.str || '').replace(/[\u200B\uFEFF]/gu, '');
       if (part) {
-        // Most PDF.js text items include explicit whitespace, but insert a space
-        // between consecutive word-like chunks when it is missing.
-        const needsSpace = current && !/\s$/.test(current) && !/^\s/.test(part)
-          && !/^[,.;:!?%)\]、。]/.test(part) && !/[(\[]$/.test(current);
-        current += (needsSpace ? ' ' : '') + part;
+        // Keep explicit whitespace. Only infer missing separators between runs.
+        if (current && !/\s$/u.test(current) && !/^\s/u.test(part) &&
+            !/^[,.;:!?%)\]”、。！？：；，」』】）\p{M}]/u.test(part) &&
+            !/[(\[“「『【（]$/u.test(current)) {
+          const gap = gapInEm(previous, item);
+          const korean = /\p{Script=Hangul}$/u.test(current) && /^\p{Script=Hangul}/u.test(part);
+          // With no reliable coordinates retain the legacy separator.
+          if (gap === null || gap >= (korean ? 0.17 : 0.125)) current += ' ';
+        }
+        current += part;
+        previous = item;
       }
-      if (item.hasEOL) {
-        lines.push(current.trim());
-        current = '';
-      }
-    });
-    if (current.trim()) lines.push(current.trim());
+      if (item.hasEOL) flush();
+    }
+    if (current.trim()) flush();
     return lines;
   }
 

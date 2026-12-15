@@ -1,48 +1,121 @@
 const narration = (() => {
   const root = document.getElementById('bilingualReaderModal');
-  if (!root) {
-    const noop = () => {};
-    return {reset:noop, stop:noop, render:noop, finish:noop};
-  }
-  const buttons = Array.from(root.querySelectorAll('[data-narrate]'));
-  const status = root.querySelector('.mb-audio-status');
-  if (!status || buttons.length !== 2) {
-    const noop = () => {};
-    return {reset:noop, stop:noop, render:noop, finish:noop};
-  }
-  const sides = ['original', 'translation'];
-  let labels, targetLang, current, context, marked, loading;
-  let positions = [0, 0];
+  const noop = () => {};
+  const buttons = Array.from(root?.querySelectorAll('[data-narrate]') || []);
+  const status = root?.querySelector('.mb-audio-status');
+  if (!status || buttons.length !== 2) return {reset:noop, stop:noop, render:noop, finish:noop};
+
+  const sides = ['original','translation'];
   const rows = () => root.querySelectorAll('.pair[data-audio-key]');
+  const cell = (row, side) => row.querySelector('.' + sides[side]);
+  let context, current, marked, loading, targetLang, labels, positions = [0,0];
+  const highlights = new Set();
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'btn btn-sm btn-outline-secondary';
+  toggle.textContent = 'Highlight only';
+  toggle.setAttribute('aria-pressed','false');
+  toggle.title = 'Click text to add or remove a yellow highlight without playing it';
+  status.before(toggle);
+  const marking = () => toggle.getAttribute('aria-pressed') === 'true';
+  function paint(el) {
+    if (!el) return;
+    el.classList.toggle('mb-speaking', el === marked || highlights.has(el));
+    el.setAttribute('aria-pressed', String(marking() ? highlights.has(el) : el === marked));
+  }
+  function select(el) {
+    const old = marked;
+    marked = el;
+    paint(old);
+    paint(el);
+  }
   function render() {
+    const list = rows();
     buttons.forEach((button, i) => {
       const active = current && current.side === i;
       const action = active ? (current.paused ? 'Resume' : 'Pause') : 'Play';
       button.textContent = (action === 'Pause' ? 'Ⅱ ' : '▶ ') + action + ' · ' + labels[i];
-      button.disabled = !rows().length;
+      button.disabled = !list.length;
       button.setAttribute('aria-pressed', String(!!active && !current.paused));
     });
+    list.forEach(row => sides.forEach((name,i) => {
+      const el = cell(row,i);
+      if (!el || el.dataset.mbAction === (marking() ? 'mark' : 'play')) return;
+      el.dataset.mbAction = marking() ? 'mark' : 'play';
+      el.tabIndex = 0;
+      el.setAttribute('role','button');
+      el.style.cursor = 'pointer';
+      el.title = marking() ? 'Toggle yellow highlight' : 'Play or pause from here · ' + labels[i];
+      paint(el);
+    }));
+    if (current?.node && !current.paused) preload(current);
   }
+
   function stop(message = '') {
-    const old = current;
+    const run = current;
     current = null;
-    if (old) {
-      old.abort.abort();
-      if (old.node) old.node.stop();
-      if (old.speech) window.speechSynthesis.cancel();
+    if (run) {
+      clearTimeout(run.timer);
+      run.abort.abort();
+      if (run.node) { run.node.onended = null; run.node.stop(); }
+      if (run.speech) window.speechSynthesis.cancel();
     }
-    if (marked) marked.classList.remove('mb-speaking');
-    marked = null;
+    select(null);
     status.textContent = message;
     if (labels) render();
   }
+  function mode(on) {
+    toggle.setAttribute('aria-pressed', String(on));
+    toggle.classList.toggle('active', on);
+    toggle.style.backgroundColor = on ? '#ffe583' : '';
+    toggle.style.color = on ? '#332900' : '';
+    if (labels) render();
+  }
+  toggle.addEventListener('click', () => {
+    const on = !marking();
+    if (on && current && !current.paused) pause();
+    mode(on);
+    status.textContent = on ? 'Click text to mark or unmark it.' : (current?.paused ? 'Paused' : '');
+  });
   function reset(lang) {
     stop();
+    const old = Array.from(highlights);
+    highlights.clear();
+    old.forEach(paint);
     labels = ['Original', targetNames[lang] || lang];
     targetLang = lang;
     loading = true;
-    positions = [0, 0];
-    render();
+    positions = [0,0];
+    mode(false);
+  }
+
+  // Resolve errors as values so an unused preload never triggers an unhandled rejection.
+  async function load(run,row) {
+    const signal = run.abort.signal;
+    try {
+      for (let attempt = 0; attempt < 28 && !signal.aborted; attempt++) {
+        const r = await fetch(config.translationUrl, {
+          method:'POST', credentials:'same-origin', signal,
+          headers:{'Content-Type':'application/json', Accept:'application/json','X-CSRF-TOKEN':config.csrf},
+          body:JSON.stringify({action:'read_audio',side:sides[run.side],segment:row.dataset.audioKey,
+            source:cell(row,0).textContent})
+        });
+        if (r.status === 409) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          continue;
+        }
+        if (r.redirected || [401,403,404,419].includes(r.status)) return {denied:true};
+        if (!r.ok || !r.headers.get('content-type')?.startsWith('audio/')) return {};
+        const buffer = await context.decodeAudioData(await r.arrayBuffer());
+        return {buffer};
+      }
+    } catch (_) { /* Device fallback only when this row becomes current. */ }
+    return {};
+  }
+  function preload(run) {
+    if (run !== current || run.local || run.paused || run.ahead) return;
+    const row = rows()[positions[run.side]+1];
+    if (row) run.ahead = {row, promise:load(run,row)};
   }
   function device(run, text, lang, done) {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
@@ -70,77 +143,70 @@ const narration = (() => {
     if (!row) {
       if (loading) {
         status.textContent = 'Waiting for more text…';
-        setTimeout(() => next(run), 350);
+        run.timer = setTimeout(() => next(run),250);
       } else {
         positions[side] = 0;
         stop('Finished · ' + labels[side]);
       }
       return;
     }
-    if (marked) marked.classList.remove('mb-speaking');
-    marked = row.querySelector('.' + sides[side]);
-    marked.classList.add('mb-speaking');
-    marked.scrollIntoView({block:'center', behavior:'auto'});
-    const text = marked.textContent;
+    const el = cell(row,side);
+    select(el);
+    if (!run.clicked) el.scrollIntoView({block:'nearest',behavior:'auto'});
+    run.clicked = false;
     const done = () => {
-      if (current !== run) return;
-      run.node = run.speech = null;
+      if (current !== run || run.paused) return;
+      run.node = run.speech = run.buffer = null;
+      run.offset = 0;
       positions[side]++;
-      next(run);
+      select(null);
+      run.timer = setTimeout(() => next(run), 250);
     };
     if (!run.local) {
       status.textContent = 'Preparing AI narration…';
-      try {
-        let response;
-        for (let retry = 0; retry < 28; retry++) {
-          if (current !== run || run.paused) return;
-          response = await fetch(config.translationUrl, {
-            method:'POST', credentials:'same-origin', signal:run.abort.signal,
-            headers:{'Content-Type':'application/json', Accept:'application/json', 'X-CSRF-TOKEN':config.csrf},
-            body:JSON.stringify({action:'read_audio', side:sides[side], segment:row.dataset.audioKey,
-              source:row.querySelector('.original').textContent})
-          });
-          if (response.status !== 409) break;
-          await new Promise(resolve => setTimeout(resolve, 2000));
-        }
-        if (current !== run) return;
-        if ([401,403,404,419].includes(response.status) || response.redirected) {
-          stop('Please reopen the book and check your access.');
+      const pending = run.ahead;
+      run.ahead = null;
+      const result = run.buffer ? {buffer:run.buffer} :
+        await (pending?.row === row ? pending.promise : load(run,row));
+      if (current !== run || run.paused) return;
+      if (result.denied) return stop('Please reopen the book and check your access.');
+      if (result.buffer) {
+        try {
+          const node = context.createBufferSource();
+          run.buffer = node.buffer = result.buffer;
+          node.connect(context.destination);
+          node.onended = done;
+          run.started = context.currentTime;
+          node.start(0,run.offset);
+          run.node = node;
+          status.textContent = 'AI-generated voice · ' + labels[side];
+          preload(run);
           return;
-        }
-        if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/')) throw Error();
-        const buffer = await context.decodeAudioData(await response.arrayBuffer());
-        if (current !== run || run.paused) return;
-        const node = context.createBufferSource();
-        node.buffer = buffer;
-        node.connect(context.destination);
-        node.onended = done;
-        run.node = node;
-        status.textContent = 'AI-generated voice · ' + labels[side];
-        node.start();
-        return;
-      } catch (error) {
-        if (current !== run || run.paused) return;
-        run.local = true;
+        } catch (_) { run.buffer = null; }
       }
+      run.local = true;
     }
-    device(run, text, side ? targetLang : config.sourceLang, done);
+    device(run,el.textContent,side ? targetLang : config.sourceLang,done);
   }
-  buttons.forEach((button, side) => button.addEventListener('click', () => {
-    if (current && current.side === side && !current.paused) {
-      // Cancel pending work or device speech. Resume the same sentence on the next tap.
-      const run = current;
-      current = null;
-      run.abort.abort();
-      if (run.node) { run.node.onended = null; run.node.stop(); }
-      if (run.speech) window.speechSynthesis.cancel();
-      current = {side, paused:true, abort:new AbortController()};
-      status.textContent = 'Paused · ' + labels[side];
-      render();
-      return;
-    }
+  function pause() {
+    const old = current;
+    const offset = old.node ? old.offset + context.currentTime - old.started : 0;
+    const buffer = old.node && offset < old.buffer.duration ? old.buffer : null;
+    const side = old.side;
+    stop('Paused · ' + labels[side]);
+    current = {side, paused:true, abort:new AbortController(),buffer,offset:buffer ? offset : 0};
+    render();
+  }
+  function play(side,index) {
+    const clicked = index !== undefined;
+    if (marking()) mode(false);
+    const same = current?.side === side && (!clicked || (positions[side] === index && (current.paused || marked)));
+    if (same && !current.paused) return pause();
+    const saved = same ? current : null;
     stop();
-    const run = current = {side, abort:new AbortController(), local:!config.audioMember};
+    if (clicked) positions[side] = index;
+    const run = current = {side,clicked,abort:new AbortController(),local:!config.audioMember,
+      buffer:saved?.buffer,offset:saved?.offset || 0};
     render();
     try {
       if (!run.local) {
@@ -149,7 +215,26 @@ const narration = (() => {
       }
     } catch (_) { run.local = true; }
     next(run);
-  }));
-  window.addEventListener('pagehide', () => stop());
-  return {reset, stop, render, finish() { loading = false; render(); }};
+  }
+  buttons.forEach((button,side) => button.addEventListener('click',() => play(side)));
+  function activate(event) {
+    const el = event.target.closest?.('.original, .translation');
+    const row = el?.closest('.pair[data-audio-key]');
+    if (!row || !root.contains(row)) return;
+    if (event.type === 'keydown') {
+      if (event.repeat || !['Enter',' '].includes(event.key)) return;
+      event.preventDefault();
+    } else if (window.getSelection()?.isCollapsed === false) return;
+    if (marking()) {
+      if (highlights.has(el)) highlights.delete(el); else highlights.add(el);
+      paint(el);
+      return;
+    }
+    const index = Array.prototype.indexOf.call(rows(),row);
+    if (index >= 0) play(el === cell(row,0) ? 0 : 1,index);
+  }
+  root.addEventListener('click',activate);
+  root.addEventListener('keydown',activate);
+  window.addEventListener('pagehide',() => stop());
+  return {reset,stop,render,finish() { loading = false; render(); }};
 })();

@@ -81,7 +81,7 @@ python3 -c "from websockets.sync.client import connect"
 
 ### 2. 환경 설정
 
-서버의 `.env`에 기존 `OPENAI_API_KEY`를 유지하고 아래 설정을 추가하세요. 실제 키를 저장소에 커밋하지 마세요. PHP에서 `python3`을 찾지 못하면 `BOOK_AUDIO_PYTHON`에 해당 Python 실행 파일의 절대 경로를 지정하세요.
+서버의 `.env`에 기존 `OPENAI_API_KEY`를 유지하고 아래 설정을 추가하세요. 실제 키를 저장소에 커밋하지 마세요.
 
 ```dotenv
 BOOK_AUDIO_ENABLED=true
@@ -89,6 +89,67 @@ BOOK_AUDIO_PYTHON=python3
 BOOK_AUDIO_FFMPEG=ffmpeg
 BOOK_AUDIO_DAILY_SEGMENTS=100
 ```
+
+#### Windows XAMPP에서 Apache가 Python을 실행하지 못할 때
+
+CMD에서는 Python이 실행되지만 로컬 진단 화면에서 **Python execution**이 실패하면, Windows와 Linux의 `.env`에 `BOOK_AUDIO_PYTHON=python3`을 그대로 두고 해당 Apache에서 실행 경로를 지정할 수 있습니다.
+
+먼저 CMD에서 실제 실행 파일 경로를 확인하세요. 설치한 버전에 맞게 `-3.15`를 바꾸세요.
+
+```cmd
+py -3.15 -c "import sys; print(sys.executable)"
+```
+
+`C:\xampp\apache\conf\httpd.conf`에 아래 줄을 추가하세요. 기존에 같은 설정이 있으면 해당 줄을 수정하세요. 예시 경로 전체를 위 명령의 출력으로 바꾸고 경로 구분자는 `/`를 사용하세요. `Microsoft\WindowsApps\python.exe` 별칭은 Apache에서 실행되지 않을 수 있습니다.
+
+```apache
+SetEnv BOOK_AUDIO_PYTHON "C:/Users/USER/AppData/Local/Python/pythoncore-3.15-64/python.exe"
+```
+
+CMD에서 Laravel 설정 캐시를 지우고 Apache 설정 문법을 검사하세요. XAMPP 설치 위치가 다르면 경로를 조정하세요.
+
+```cmd
+cd /d C:\xampp\mindbridger-main
+C:\xampp\php\php.exe artisan config:clear
+C:\xampp\apache\bin\httpd.exe -t
+```
+
+`Syntax OK`가 나오면 XAMPP 제어판에서 Apache를 중지한 뒤 다시 시작하세요. 이중 언어 창을 새로 열고 **Configured Python command**에 실제 경로가 표시되는지, **Python execution**과 **Audio encoder --check**가 모두 **OK**인지 확인하세요.
+
+이 설정은 Apache 요청에 적용됩니다. 아래 명령줄 검사에서 `python3`을 실행할 수 없으면 위에서 확인한 실행 파일의 전체 경로를 따옴표로 감싸서 사용하세요.
+
+#### Linux (Rocky Linux)
+
+이미 작동하면 변경할 필요가 없습니다. Laravel 루트에서 오디오용 가상 환경이 있다면 활성화한 후 Python 경로를 확인하세요.
+
+```sh
+python3 -c "import sys; from websockets.sync.client import connect; print(sys.executable)"
+python3 scripts/book_audio.py --check
+```
+
+예시 경로를 위에서 확인한 실제 경로로 바꾸세요. 웹 서버 계정이 실행할 수 있어야 합니다. 로컬 진단의 **PHP proc_open** 옆에 표시된 값에 따라 한 가지 방법만 선택하세요.
+
+**Apache 모듈 (`apache2handler`)** — MindBridger의 Apache 가상 호스트 설정에 추가하세요.
+
+```apache
+SetEnv BOOK_AUDIO_PYTHON "/var/www/mindbridger-main/.venv-audio/bin/python3"
+```
+
+```sh
+sudo httpd -t && sudo systemctl reload httpd
+```
+
+**PHP-FPM (`fpm-fcgi`)** — MindBridger가 사용하는 풀 설정 파일(예시 경로 `/etc/php-fpm.d/www.conf`)의 해당 풀 섹션에 추가하세요.
+
+```ini
+env[BOOK_AUDIO_PYTHON] = /var/www/mindbridger-main/.venv-audio/bin/python3
+```
+
+```sh
+sudo php-fpm -t && sudo systemctl reload php-fpm
+```
+
+아래 3단계에서 캐시를 지운 후 웹 진단의 **Configured Python command**를 확인하세요. 웹 서버 설정은 CLI에 적용되지 않으므로 `php artisan config:cache`를 사용한다면 캐시 생성 시에도 같은 환경 변수를 전달하세요.
 
 ### 3. 작동 확인
 
@@ -199,7 +260,7 @@ python3 -c "from websockets.sync.client import connect"
 
 ### 2. Configure the environment
 
-Keep the existing `OPENAI_API_KEY` in the server's `.env` and add the following settings. Keep credentials out of source control. If PHP cannot find `python3`, set `BOOK_AUDIO_PYTHON` to the interpreter's absolute path.
+Keep the existing `OPENAI_API_KEY` in the server's `.env` and add the following settings. Keep credentials out of source control.
 
 ```dotenv
 BOOK_AUDIO_ENABLED=true
@@ -207,6 +268,67 @@ BOOK_AUDIO_PYTHON=python3
 BOOK_AUDIO_FFMPEG=ffmpeg
 BOOK_AUDIO_DAILY_SEGMENTS=100
 ```
+
+#### Windows XAMPP when Apache cannot run Python
+
+If Python works in CMD but **Python execution** fails in local diagnostics, keep `BOOK_AUDIO_PYTHON=python3` in the shared Windows and Linux `.env` settings. Override the interpreter path on the affected Apache server.
+
+In CMD, find the actual interpreter. Adjust `-3.15` for your installed version.
+
+```cmd
+py -3.15 -c "import sys; print(sys.executable)"
+```
+
+Add the following line to `C:\xampp\apache\conf\httpd.conf`, or update the existing directive. Replace the entire example path with the command output, using forward slashes. The `Microsoft\WindowsApps\python.exe` alias may fail under Apache.
+
+```apache
+SetEnv BOOK_AUDIO_PYTHON "C:/Users/USER/AppData/Local/Python/pythoncore-3.15-64/python.exe"
+```
+
+Clear Laravel’s configuration cache and check Apache syntax in CMD. Adjust the paths if XAMPP is installed elsewhere.
+
+```cmd
+cd /d C:\xampp\mindbridger-main
+C:\xampp\php\php.exe artisan config:clear
+C:\xampp\apache\bin\httpd.exe -t
+```
+
+After `Syntax OK`, stop and start Apache in the XAMPP Control Panel. Reopen the bilingual window. In local diagnostics, verify that **Configured Python command** shows the actual path and that **Python execution** and **Audio encoder --check** both show **OK**.
+
+This override applies to Apache requests. If CMD cannot run `python3` in the check below, substitute the full interpreter path in double quotes.
+
+#### Linux (Rocky Linux)
+
+Skip this step if audio works. From the Laravel root, activate the audio virtual environment if applicable and check the interpreter path.
+
+```sh
+python3 -c "import sys; from websockets.sync.client import connect; print(sys.executable)"
+python3 scripts/book_audio.py --check
+```
+
+Use the printed path in place of the example. The web worker must be able to run it. Choose one method using the value beside **PHP proc_open** in local diagnostics.
+
+**Apache module (`apache2handler`)** — Add this line inside the MindBridger Apache virtual host.
+
+```apache
+SetEnv BOOK_AUDIO_PYTHON "/var/www/mindbridger-main/.venv-audio/bin/python3"
+```
+
+```sh
+sudo httpd -t && sudo systemctl reload httpd
+```
+
+**PHP-FPM (`fpm-fcgi`)** — Add this line to the pool serving MindBridger, for example in `/etc/php-fpm.d/www.conf`.
+
+```ini
+env[BOOK_AUDIO_PYTHON] = /var/www/mindbridger-main/.venv-audio/bin/python3
+```
+
+```sh
+sudo php-fpm -t && sudo systemctl reload php-fpm
+```
+
+After clearing configuration in step 3, verify **Configured Python command** in web diagnostics. Web server settings do not apply to the CLI. If using `php artisan config:cache`, supply the same environment variable when building the cache.
 
 ### 3. Verify the setup
 
