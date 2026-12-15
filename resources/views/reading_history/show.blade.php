@@ -249,7 +249,10 @@ a.badge.badge-olive:focus {
         var data = $readerModal.data();
         var viewerUrl = buildViewerUrl(data.rf, data.rid, data.start, data.end);
 
-        document.getElementById('pdfIframe').src = viewerUrl;
+        const frame = document.getElementById('pdfIframe');
+        frame.dataset.mbLoading = '1';
+        frame.onload = function () { delete frame.dataset.mbLoading; };
+        frame.src = viewerUrl;
         document.getElementById('fullscreenModalLabel').textContent =
           (data.start === data.end)
             ? (@json(__('Page')) + ' ' + data.start)
@@ -1607,6 +1610,10 @@ a.badge.badge-olive:focus {
  <div class="modal-dialog modal-fullscreen" role="document"><div class="modal-content">
   <div class="modal-header">
    <div class="reader-heading"><h2 id="bookTitle" class="mb-1"></h2><div id="subtitle"></div></div>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Section navigation">
+        <button type="button" id="mbBilingualPrev" class="btn btn-outline-primary" title="{{ __('Previous Section') }}" aria-label="{{ __('Previous Section') }}">&lt;&lt;</button>
+        <button type="button" id="mbBilingualNext" class="btn btn-outline-primary" title="{{ __('Next Section') }}" aria-label="{{ __('Next Section') }}">&gt;&gt;</button>
+      </div>
    <button type="button" class="mb-reader-close-btn" data-dismiss="modal" aria-label="Close bilingual reader"><span>{{ __('Close') }}</span><span class="close-x" aria-hidden="true">&times;</span></button>
    <div id="loadingIndicator" class="loading-indicator" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="progress">Preparing PDF text…</span></div>
   </div>
@@ -1671,17 +1678,36 @@ a.badge.badge-olive:focus {
       const parent = $parent.data('bs.modal');
       if (parent && typeof parent._enforceFocus === 'function') parent._enforceFocus();
       if (previousFocus && previousFocus.isConnected) previousFocus.focus();
+      else $parent.trigger('focus');
     }
   });
   $(document).on('hide.bs.modal', '#fullscreenModal', function () {
     if ($reader.hasClass('show')) $reader.modal('hide');
   });
+  let bilingualTarget = null;
+  function updateBilingualNavigation() {
+    document.getElementById('mbBilingualPrev').disabled = mbStatusPending || !mbAdjacentToc(-1);
+    document.getElementById('mbBilingualNext').disabled = mbStatusPending || !mbAdjacentToc(1);
+  }
+  function moveBilingualSection(delta) {
+    if (!bilingualTarget || mbStatusPending || !($reader.hasClass('show'))) return;
+    const next = mbAdjacentToc(delta);
+    if (!next) return;
+    goToPage(next);
+    const section = $('#fullscreenModal').data();
+    openBilingualReader(Number(section.start), Number(section.end), bilingualTarget);
+  }
+  document.getElementById('mbBilingualPrev').onclick = () => moveBilingualSection(-1);
+  document.getElementById('mbBilingualNext').onclick = () => moveBilingualSection(1);
+
   function buildModal(target, start, end) {
+    bilingualTarget = target;
+    updateBilingualNavigation();
     const doc = document;
-    previousFocus = doc.activeElement;
+    if (!$reader.hasClass('show')) previousFocus = doc.activeElement;
     doc.getElementById('readerContent').replaceChildren();
     doc.getElementById('bookTitle').textContent = config.bookTitle;
-    doc.getElementById('subtitle').textContent = 'MindBridger · Pages ' + start + '–' + end;
+    doc.getElementById('subtitle').textContent = 'MindBridger · ' + @json(__('Pages')) + ' ' + start + '–' + end;
     doc.getElementById('targetHeading').textContent = targetNames[target] + ' · AI translation';
     doc.getElementById('loadingPlaceholder').hidden = false;
     readerStatus(doc, 'Preparing PDF text…');
@@ -1710,7 +1736,7 @@ a.badge.badge-olive:focus {
     // Works only if PDF.js viewer is served from the same origin as MindBridger.
     for (let attempt = 0; attempt < 40; attempt++) {
       const app = iframe.contentWindow && iframe.contentWindow.PDFViewerApplication;
-      if (app && app.pdfDocument) return app.pdfDocument;
+      if (!iframe.dataset.mbLoading && app && app.pdfDocument) return app.pdfDocument;
       await new Promise(resolve => setTimeout(resolve, 250));
     }
     throw new Error('PDF.js text is not ready. Open the PDF and wait for it to finish loading.');
@@ -1961,20 +1987,28 @@ a.badge.badge-olive:focus {
     const viewerUrl = new URL(iframe.getAttribute('src') || iframe.src, window.location.href);
     const viewerStart = Number(viewerUrl.searchParams.get('start'));
     const viewerEnd = Number(viewerUrl.searchParams.get('end'));
-    const isSelectedExcerpt = viewerStart === start && viewerEnd === end &&
-      total === requested.length && start > total;
-
-    if (isSelectedExcerpt) {
+    const matchesViewerRange = viewerStart === start && viewerEnd === end;
+    // A section PDF can contain exactly end-start+1 local pages, even when
+    // the original start page is less than the local page count.
+    if (matchesViewerRange && total === requested.length) {
       return {
         pages: requested.map((n, i) => ({bookPage: n, pdfPage: i + 1})),
-        note: 'PDF.js exposes ' + total + ' page(s) for the selected book range ' +
-          start + '–' + end + '. Treating them as a selected-page excerpt; verify the original text matches the intended section.'
+        note: 'Translating the loaded section PDF (' + total + ' pages). Original page numbering is inferred from the selected ToC range.'
       };
     }
-
-    throw new Error('Table of Contents requests page ' + start + (end !== start ? '–' + end : '') +
-      ', but the loaded PDF contains only ' + total + ' physical page(s). ' +
-      'Check the PDF file and ToC numbering. The reader will not translate an uncertain page.');
+    // If there is a usable intersection, continue rather than reject the entire section.
+    const available = requested.filter(n => n <= total);
+    if (available.length) {
+      return {pages: available.map(n => ({bookPage: n, pdfPage: n})),
+        note: 'ToC range ' + start + '–' + end + ' exceeds the loaded PDF. Translating available pages ' + available[0] + '–' + available[available.length-1] + '; numbering may differ.'};
+    }
+    // When no original page number overlaps, an authenticated reader may
+    // still translate the loaded excerpt, with an explicit numbering warning.
+    if (true && matchesViewerRange && total <= requested.length) {
+      return {pages: requested.slice(0, total).map((n, i) => ({bookPage: n, pdfPage: i + 1})),
+        note: 'Page numbering does not match. Translating the available loaded excerpt; displayed book page numbers are approximate.'};
+    }
+    throw new Error('No available pages overlap this ToC range. Check the PDF or select another section.');
   }
 
   async function openBilingualReader(start, end, target) {
@@ -2001,7 +2035,7 @@ a.badge.badge-olive:focus {
         const lines = await extractLines(pdf, pdfPage);
         if (myRun !== activeRun || signal.aborted) return;
         const segments = sentencesFromLines(lines);
-        container.appendChild(popupElement(doc, 'h2', 'page', 'Page ' + bookPage));
+        container.appendChild(popupElement(doc, 'h2', 'page', @json(__('Page')) + ' ' + bookPage));
         if (!segments.length) {
           addNotice(doc, container, 'No selectable text found on this page (scanned PDFs require OCR).');
           continue;

@@ -155,7 +155,10 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         var data = $readerModal.data();
         var viewerUrl = buildViewerUrl(data.rf, data.rid, data.start, data.end);
 
-        document.getElementById('pdfIframe').src = viewerUrl;
+        const frame = document.getElementById('pdfIframe');
+        frame.dataset.mbLoading = '1';
+        frame.onload = function () { delete frame.dataset.mbLoading; };
+        frame.src = viewerUrl;
         // Build header controls with DOM APIs (avoid injecting page values into HTML).
         const heading = document.getElementById('fullscreenModalLabel');
         heading.textContent = Number(data.start) === Number(data.end)
@@ -1426,7 +1429,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   #bilingualReaderModal.mb-reader-overlay.is-open { display:flex; }
   #bilingualReaderModal .mb-reader-header { flex:none; padding:12px 22px 10px;
     background:#fff; border-bottom:1px solid #dce4ee; box-shadow:0 1px 6px rgba(15,23,42,.04); }
-  #bilingualReaderModal .mb-reader-topline { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  #bilingualReaderModal .mb-reader-topline { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; }
   #bilingualReaderModal #bilingualBookTitle { font-size:1.25rem; font-weight:650; line-height:1.35; margin:0; }
   #bilingualReaderModal #bilingualSubtitle { font-size:.9rem; color:#64748b; margin-top:2px; }
   /* Large, high-contrast Close × button at the upper-right, like the PDF viewer. */
@@ -1494,8 +1497,12 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   <div class="mb-reader-header">
     <div class="mb-reader-topline">
       <div><h2 id="bilingualBookTitle"></h2><div id="bilingualSubtitle"></div></div>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Section navigation">
+        <button type="button" id="mbBilingualPrev" class="btn btn-outline-primary" title="{{ __('Previous Section') }}" aria-label="{{ __('Previous Section') }}">&lt;&lt;</button>
+        <button type="button" id="mbBilingualNext" class="btn btn-outline-primary" title="{{ __('Next Section') }}" aria-label="{{ __('Next Section') }}">&gt;&gt;</button>
+      </div>
       <button type="button" id="bilingualCloseButton" class="mb-reader-close" aria-label="Close bilingual reader">
-        <span>Close</span><span class="close-x" aria-hidden="true">&times;</span>
+        <span>{{ __('Close') }}</span><span class="close-x" aria-hidden="true">&times;</span>
       </button>
     </div>
     <div id="bilingualLoadingIndicator" class="loading-indicator" role="status" aria-live="polite">
@@ -1610,15 +1617,34 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     readerModal.classList.remove('is-open');
     readerModal.setAttribute('aria-hidden', 'true');
     if (lastFocusedElement && lastFocusedElement.isConnected) lastFocusedElement.focus();
+    else $('#fullscreenModal').trigger('focus');
   }
 
+  let bilingualTarget = null;
+  function updateBilingualNavigation() {
+    document.getElementById('mbBilingualPrev').disabled = !mbAdjacentToc(-1);
+    document.getElementById('mbBilingualNext').disabled = !mbAdjacentToc(1);
+  }
+  function moveBilingualSection(delta) {
+    if (!bilingualTarget || !(isReaderOpen())) return;
+    const next = mbAdjacentToc(delta);
+    if (!next) return;
+    goToPage(next);
+    const section = $('#fullscreenModal').data();
+    openBilingualReader(Number(section.start), Number(section.end), bilingualTarget);
+  }
+  document.getElementById('mbBilingualPrev').onclick = () => moveBilingualSection(-1);
+  document.getElementById('mbBilingualNext').onclick = () => moveBilingualSection(1);
+
   function buildModal(target, start, end) {
+    bilingualTarget = target;
+    updateBilingualNavigation();
     const doc = document;
-    lastFocusedElement = doc.activeElement;
+    if (!isReaderOpen()) lastFocusedElement = doc.activeElement;
     const container = doc.getElementById('bilingualReaderContent');
     container.replaceChildren(); // no stale text or CTA from an earlier section
     doc.getElementById('bilingualBookTitle').textContent = config.bookTitle;
-    doc.getElementById('bilingualSubtitle').textContent = 'MindBridger · Pages ' + start + '–' + end;
+    doc.getElementById('bilingualSubtitle').textContent = 'MindBridger · ' + @json(__('Pages')) + ' ' + start + '–' + end;
     doc.getElementById('bilingualTargetHeading').textContent = targetNames[target] + ' · AI translation';
     const loader = doc.getElementById('bilingualLoadingIndicator');
     loader.classList.remove('done', 'failed', 'login-required');
@@ -1689,6 +1715,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     container.appendChild(card);
   }
 
+  const fullSourceDocuments = new WeakSet();
   async function getPDFDocument() {
     const iframe = document.getElementById('pdfIframe');
     // Prefer the existing PDF.js viewer when ready. The fallback below uses
@@ -1696,7 +1723,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     for (let attempt = 0; attempt < 30; attempt++) {
       try {
         const app = iframe && iframe.contentWindow && iframe.contentWindow.PDFViewerApplication;
-        if (app && app.pdfDocument) return app.pdfDocument;
+        if (!iframe.dataset.mbLoading && app && app.pdfDocument) return app.pdfDocument;
       } catch (error) {
         console.warn('Could not access the PDF viewer frame; using file fallback.', error);
         break;
@@ -1710,7 +1737,9 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     }
     lib.GlobalWorkerOptions.workerSrc = config.pdfWorkerUrl;
     try {
-      return await lib.getDocument({url: config.pdfFileUrl, withCredentials: true}).promise;
+      const pdf = await lib.getDocument({url: config.pdfFileUrl, withCredentials: true}).promise;
+      fullSourceDocuments.add(pdf);
+      return pdf;
     } catch (error) {
       throw new Error('Unable to load the e-book PDF (' + (error.message || 'file access error') + ').');
     }
@@ -2033,20 +2062,28 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     const viewerUrl = new URL(iframe.getAttribute('src') || iframe.src, window.location.href);
     const viewerStart = Number(viewerUrl.searchParams.get('start'));
     const viewerEnd = Number(viewerUrl.searchParams.get('end'));
-    const isSelectedExcerpt = viewerStart === start && viewerEnd === end &&
-      total === requested.length && start > total;
-
-    if (isSelectedExcerpt) {
+    const matchesViewerRange = viewerStart === start && viewerEnd === end && !fullSourceDocuments.has(pdf);
+    // A section PDF can contain exactly end-start+1 local pages, even when
+    // the original start page is less than the local page count.
+    if (matchesViewerRange && total === requested.length) {
       return {
         pages: requested.map((n, i) => ({bookPage: n, pdfPage: i + 1})),
-        note: 'Summary: ' + total + ' page(s) for the selected book range ' +
-          start + '–' + end + '. Treating them as a selected-page excerpt; verify the original text matches the intended section.'
+        note: 'Translating the loaded section PDF (' + total + ' pages). Original page numbering is inferred from the selected ToC range.'
       };
     }
-
-    throw new Error('Table of Contents requests page ' + start + (end !== start ? '–' + end : '') +
-      ', but the loaded PDF contains only ' + total + ' physical page(s). ' +
-      'Check the PDF file and ToC numbering. The reader will not translate an uncertain page.');
+    // If there is a usable intersection, continue rather than reject the entire section.
+    const available = requested.filter(n => n <= total);
+    if (available.length) {
+      return {pages: available.map(n => ({bookPage: n, pdfPage: n})),
+        note: 'ToC range ' + start + '–' + end + ' exceeds the loaded PDF. Translating available pages ' + available[0] + '–' + available[available.length-1] + '; numbering may differ.'};
+    }
+    // When no original page number overlaps, an authenticated reader may
+    // still translate the loaded excerpt, with an explicit numbering warning.
+    if (config.isAuthenticated && matchesViewerRange && total <= requested.length) {
+      return {pages: requested.slice(0, total).map((n, i) => ({bookPage: n, pdfPage: i + 1})),
+        note: 'Page numbering does not match. Translating the available loaded excerpt; displayed book page numbers are approximate.'};
+    }
+    throw new Error('No available pages overlap this ToC range. Check the PDF or select another section.');
   }
 
   async function openBilingualReader(start, end, target, options={}) {
@@ -2083,7 +2120,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         const lines = await extractLines(pdf, pdfPage);
         if (myRun !== activeRun || !isReaderOpen()) return;
         const segments = sentencesFromLines(lines);
-        const pageHeading = popupElement(doc, 'h2', 'page', 'Page ' + bookPage);
+        const pageHeading = popupElement(doc, 'h2', 'page', @json(__('Page')) + ' ' + bookPage);
         container.appendChild(pageHeading);
         // After login, resume at the first unread page when it becomes available.
         // Initial preview page content is still translated and available above.
