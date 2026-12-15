@@ -1492,18 +1492,48 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     #bilingualReaderModal .loading-placeholder { display:none; }
   }
 </style>
+<style>
+#bilingualReaderModal .mb-bilingual-actions {
+    display: inline-flex;
+    align-items: stretch;
+    align-self: center;
+    gap: 10px;
+    flex: 0 0 auto;
+}
+#bilingualReaderModal .mb-bilingual-nav {
+    display: inline-flex;
+    align-items: stretch;
+    margin: 0;
+}
+#bilingualReaderModal .mb-bilingual-nav > .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 54px;
+    padding: 8px 14px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1;
+}
+@media (max-width: 680px) {
+    #bilingualReaderModal .mb-bilingual-actions { gap: 6px; }
+    #bilingualReaderModal .mb-bilingual-nav > .btn { min-width: 44px; padding: 6px 10px; }
+}
+</style>
 <div id="bilingualReaderModal" class="mb-reader-overlay" role="dialog" aria-modal="true"
      aria-hidden="true" aria-labelledby="bilingualBookTitle" aria-describedby="bilingualSubtitle">
   <div class="mb-reader-header">
     <div class="mb-reader-topline">
       <div><h2 id="bilingualBookTitle"></h2><div id="bilingualSubtitle"></div></div>
-      <div class="btn-group btn-group-sm" role="group" aria-label="Section navigation">
+      <div class="mb-bilingual-actions">
+<div class="btn-group mb-bilingual-nav" role="group" aria-label="Section navigation">
         <button type="button" id="mbBilingualPrev" class="btn btn-outline-primary" title="{{ __('Previous Section') }}" aria-label="{{ __('Previous Section') }}">&lt;&lt;</button>
         <button type="button" id="mbBilingualNext" class="btn btn-outline-primary" title="{{ __('Next Section') }}" aria-label="{{ __('Next Section') }}">&gt;&gt;</button>
       </div>
       <button type="button" id="bilingualCloseButton" class="mb-reader-close" aria-label="Close bilingual reader">
         <span>{{ __('Close') }}</span><span class="close-x" aria-hidden="true">&times;</span>
       </button>
+</div>
     </div>
     <div id="bilingualLoadingIndicator" class="loading-indicator" role="status" aria-live="polite">
       <span class="spinner" aria-hidden="true"></span><span id="bilingualProgress">Preparing PDF text…</span>

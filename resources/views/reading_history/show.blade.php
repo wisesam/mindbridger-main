@@ -1606,15 +1606,45 @@ a.badge.badge-olive:focus {
 @media(max-width:680px) { .mb-reader-close-btn { min-width:105px; min-height:46px; padding:8px 12px; font-size:1rem; } #bilingualReaderModal main { padding:0 4px 28px; } }
 </style>
 
+<style>
+#bilingualReaderModal .mb-bilingual-actions {
+    display: inline-flex;
+    align-items: stretch;
+    align-self: center;
+    gap: 10px;
+    flex: 0 0 auto;
+}
+#bilingualReaderModal .mb-bilingual-nav {
+    display: inline-flex;
+    align-items: stretch;
+    margin: 0;
+}
+#bilingualReaderModal .mb-bilingual-nav > .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 54px;
+    padding: 8px 14px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1;
+}
+@media (max-width: 680px) {
+    #bilingualReaderModal .mb-bilingual-actions { gap: 6px; }
+    #bilingualReaderModal .mb-bilingual-nav > .btn { min-width: 44px; padding: 6px 10px; }
+}
+</style>
 <div class="modal" id="bilingualReaderModal" tabindex="-1" role="dialog" aria-labelledby="bookTitle" aria-hidden="true">
  <div class="modal-dialog modal-fullscreen" role="document"><div class="modal-content">
   <div class="modal-header">
    <div class="reader-heading"><h2 id="bookTitle" class="mb-1"></h2><div id="subtitle"></div></div>
-      <div class="btn-group btn-group-sm" role="group" aria-label="Section navigation">
+      <div class="mb-bilingual-actions">
+<div class="btn-group mb-bilingual-nav" role="group" aria-label="Section navigation">
         <button type="button" id="mbBilingualPrev" class="btn btn-outline-primary" title="{{ __('Previous Section') }}" aria-label="{{ __('Previous Section') }}">&lt;&lt;</button>
         <button type="button" id="mbBilingualNext" class="btn btn-outline-primary" title="{{ __('Next Section') }}" aria-label="{{ __('Next Section') }}">&gt;&gt;</button>
       </div>
    <button type="button" class="mb-reader-close-btn" data-dismiss="modal" aria-label="Close bilingual reader"><span>{{ __('Close') }}</span><span class="close-x" aria-hidden="true">&times;</span></button>
+</div>
    <div id="loadingIndicator" class="loading-indicator" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="progress">Preparing PDF text…</span></div>
   </div>
   <div class="modal-body"><main><div class="language-head">Original PDF text ↓ <span id="targetHeading"></span></div>
