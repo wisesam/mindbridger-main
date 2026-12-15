@@ -209,81 +209,20 @@ a.badge.badge-olive:focus {
     const previous = document.createElement('button');
     previous.type = 'button'; previous.id = 'mbPrevToc';
     previous.className = 'btn btn-outline-primary';
-    previous.textContent = '‹ ' + @json(__('Previous Section'));
+    previous.textContent = '<<';
+    previous.title = @json(__('Previous Section'));
+    previous.setAttribute('aria-label', previous.title);
     previous.onclick = () => mbMoveToc(-1);
     const next = document.createElement('button');
     next.type = 'button'; next.id = 'mbNextToc';
     next.className = 'btn btn-outline-primary';
-    next.textContent = @json(__('Next Section')) + ' ›';
+    next.textContent = '>>';
+    next.title = @json(__('Next Section'));
+    next.setAttribute('aria-label', next.title);
     next.onclick = () => mbMoveToc(1);
     group.append(previous, next);
     document.getElementById('fullscreenModalLabel').appendChild(group);
     mbUpdateTocControls();
-  }
-
-  // Navigate physical pages inside the active ToC entry, without reloading the iframe.
-  let mbPageTimer = null;
-  function mbPageState() {
-    try {
-      const iframe = document.getElementById('pdfIframe');
-      const app = iframe.contentWindow.PDFViewerApplication;
-      if (!app || !app.pdfDocument || !app.pdfViewer) return null;
-      const total = app.pdfDocument.numPages;
-      const data = $('#fullscreenModal').data();
-      const start = Number(data.start), end = Number(data.end);
-      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) return null;
-      // A server-generated excerpt has local page numbers starting at 1.
-      // A full PDF uses the original physical page numbers.
-      const excerpt = start > 1 && total <= end - start + 1;
-      const first = excerpt ? 1 : start;
-      const last = excerpt ? total : Math.min(total, end);
-      if (first > last) return null;
-      const current = app.pdfViewer.currentPageNumber;
-      return {viewer: app.pdfViewer, current, first, last, offset: excerpt ? start - 1 : 0};
-    } catch (error) { return null; }
-  }
-  function mbUpdatePageControls() {
-    const state = mbPageState();
-    const prev = document.getElementById('mbPrevPage');
-    const next = document.getElementById('mbNextPage');
-    const label = document.getElementById('mbPagePosition');
-    if (!prev || !next || !label) return;
-    prev.disabled = !state || state.current <= state.first;
-    next.disabled = !state || state.current >= state.last;
-    label.textContent = state ? (state.current + state.offset) + ' / ' + (state.last + state.offset) : '…';
-  }
-  function mbMovePage(delta) {
-    const state = mbPageState();
-    if (!state) return;
-    const target = Math.max(state.first, Math.min(state.last, state.current + delta));
-    state.viewer.currentPageNumber = target;
-    mbUpdatePageControls();
-  }
-  function mbAddPageControls() {
-    const group = document.createElement('span');
-    group.className = 'btn-group btn-group-sm ml-2 align-items-center';
-    const previous = document.createElement('button');
-    previous.type = 'button'; previous.id = 'mbPrevPage';
-    previous.className = 'btn btn-outline-secondary';
-    previous.textContent = '‹ ' + @json(__('Previous PDF Page'));
-    previous.onclick = () => mbMovePage(-1);
-    const position = document.createElement('span');
-    position.id = 'mbPagePosition'; position.className = 'small px-2 text-nowrap';
-    position.setAttribute('aria-live', 'polite');
-    const next = document.createElement('button');
-    next.type = 'button'; next.id = 'mbNextPage';
-    next.className = 'btn btn-outline-secondary';
-    next.textContent = @json(__('Next PDF Page')) + ' ›';
-    next.onclick = () => mbMovePage(1);
-    group.append(previous, position, next);
-    document.getElementById('fullscreenModalLabel').appendChild(group);
-    clearInterval(mbPageTimer);
-    mbUpdatePageControls();
-    mbPageTimer = setInterval(mbUpdatePageControls, 300);
-  }
-  function mbStopPageControls() {
-    clearInterval(mbPageTimer);
-    mbPageTimer = null;
   }
 
   function goToPage(button) {
@@ -319,7 +258,8 @@ a.badge.badge-olive:focus {
         const entryTitle = button.getAttribute('data-mb-toc-title');
         if (entryTitle) {
           const title = document.createElement('span');
-          title.className = 'small text-muted ml-2';
+          title.className = 'small text-muted mb-toc-title';
+          title.title = entryTitle;
           title.textContent = entryTitle;
           document.getElementById('fullscreenModalLabel').appendChild(title);
         }
@@ -332,12 +272,12 @@ a.badge.badge-olive:focus {
             
       @if($historyTocMode)
         document.getElementById('fullscreenModalLabel').innerHTML +=
-            " <button id='startButton' type='button' class='btn btn-primary ml-2' onClick=section_status_change('in_progress')>{{ __('Start Reading') }}</button>";
+            " <button id='startButton' type='button' class='btn btn-sm btn-primary ml-2' onClick=section_status_change('in_progress')>{{ __('Start Reading') }}</button>";
         document.getElementById('fullscreenModalLabel').innerHTML +=
-            " <button id='finishButton' type='button' class='btn btn-warning ml-2' style='margin-left:10px;' onClick=section_status_change('completed')>{{ __('Finish') }}</button>";
+            " <button id='finishButton' type='button' class='btn btn-sm btn-warning ml-2' onClick=section_status_change('completed')>{{ __('Finish') }}</button>";
         
         document.getElementById('fullscreenModalLabel').innerHTML +=
-            " <button id='resetButton' type='button' class='btn btn-danger ml-2' style='margin-left:10px;display:none;' onClick=section_status_change('none')>{{ __('Reset') }}</button>";
+            " <button id='resetButton' type='button' class='btn btn-sm btn-danger ml-2' style='display:none;' onClick=section_status_change('none')>{{ __('Reset') }}</button>";
 
         document.getElementById('fullscreenModalLabel').innerHTML +=
             " <span id='mbSectionTimes' class='small ml-2'></span>";
@@ -358,7 +298,7 @@ a.badge.badge-olive:focus {
         const langSelect = document.createElement('select');
         langSelect.id = 'bilingualTargetLanguage';
         langSelect.className = 'custom-select custom-select-sm ml-2';
-        langSelect.style.cssText = 'width:auto;max-width:220px;vertical-align:middle;font-size:0.85rem;';
+        langSelect.style.cssText = 'width:132px;max-width:100%;min-width:0;vertical-align:middle;font-size:0.8rem;text-overflow:ellipsis;';
         langSelect.setAttribute('aria-label', @json(__('Choose bilingual translation language')));
         const languageChoices = [
             ['', '🌐 ' + @json(__('Bilingual read…'))],
@@ -404,12 +344,10 @@ a.badge.badge-olive:focus {
         mbRenderSectionStatus();
         @endif
         mbAddTocControls();
-        mbAddPageControls();
     }
     $readerModal.off('shown.bs.modal.pdf hidden.bs.modal.pdf')
       .on('shown.bs.modal.pdf', renderActiveToc)
       .on('hidden.bs.modal.pdf', function () {
-        mbStopPageControls();
         mbActiveTocButton = null;
         document.getElementById('pdfIframe').src = 'about:blank'; // free resources
       });
@@ -424,16 +362,38 @@ a.badge.badge-olive:focus {
 
 // Update the modal controls and ToC from the authoritative saved JSON.
   let mbStatusPending = false;
+  // Count calendar days in the Laravel application's timezone. For a completed
+  // section, freeze the count at its saved completion date.
+  function mbDateDay(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
+    if (!match) return null;
+    const date = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
+    if (date.getUTCFullYear() !== +match[1] || date.getUTCMonth() !== +match[2] - 1 || date.getUTCDate() !== +match[3]) return null;
+    return date.getTime() / 86400000;
+  }
+  function mbTodayDay() {
+    const timezone = @json(config('app.timezone'));
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(new Date());
+      const get = type => parts.find(part => part.type === type).value;
+      return mbDateDay(get('year') + '-' + get('month') + '-' + get('day'));
+    } catch (error) {
+      const now = new Date();
+      return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000;
+    }
+  }
   function mbRenderSectionStatus() {
     const data = $('#fullscreenModal').data();
     const status = data.status || 'none';
     $('#startButton').toggle(status === 'none');
     $('#finishButton').toggle(status === 'in_progress');
     $('#resetButton').toggle(status === 'completed');
-    const start = String(data.start_time || '').slice(0, 16);
-    const end = String(data.end_time || '').slice(0, 16);
-    $('#mbSectionTimes').text(status === 'in_progress' ? start + ' ~ ' :
-        status === 'completed' ? start + ' ~ ' + end : '');
+    const start = mbDateDay(data.start_time);
+    const end = status === 'completed' ? mbDateDay(data.end_time) : mbTodayDay();
+    const days = start === null || end === null ? null : Math.max(0, end - start);
+    $('#mbSectionTimes').text(status !== 'none' && days !== null
+        ? @json(__('Elapsed days: :days')).replace(':days', String(days)) : '')
+      .attr('title', [data.start_time, data.end_time].filter(Boolean).join(' – '));
     $('#startButton, #finishButton, #resetButton').prop('disabled', mbStatusPending);
     mbUpdateTocControls();
   }
@@ -1599,13 +1559,22 @@ a.badge.badge-olive:focus {
   height:100%; border:0; border-radius:0; display:flex; flex-direction:column;
 }
 #fullscreenModal .modal-header, #bilingualReaderModal .modal-header { flex:0 0 auto; gap:10px; align-items:flex-start; }
-#fullscreenModalLabel { flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+
+/* Compact reader toolbar; wrap only when the available width requires it. */
+#fullscreenModalLabel { flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:5px; font-size:1rem; }
+#fullscreenModalLabel > * { flex-shrink:0; }
+#fullscreenModalLabel > .ml-2 { margin-left:0 !important; }
+#fullscreenModalLabel .mb-toc-title { flex:0 1 auto; min-width:0; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#fullscreenModalLabel #mbSectionTimes { white-space:nowrap; }
+#fullscreenModalLabel #mbPrevToc, #fullscreenModalLabel #mbNextToc { min-width:38px; font-weight:700; }
+#fullscreenModal .modal-header { align-items:center; gap:6px; padding:4px 8px !important; }
+
 #fullscreenModal > .modal-dialog > .modal-content > .modal-body { flex:1; min-height:0; overflow:hidden; position:relative; }
 #pdfIframe { display:block; }
 .mb-reader-close-btn { display:inline-flex; align-items:center; justify-content:center; gap:10px; flex-shrink:0;
   min-width:138px; min-height:52px; padding:10px 18px; border:2px solid transparent; border-radius:9px;
   color:#fff; font-size:1.08rem; font-weight:700; line-height:1.2; cursor:pointer; white-space:nowrap; }
-#fullscreenModal .mb-reader-close-btn { background:#334e68; }
+#fullscreenModal .mb-reader-close-btn { background:#334e68; min-width:90px; min-height:36px; padding:5px 10px; font-size:.9rem; }
 #bilingualReaderModal .mb-reader-close-btn { background:#6b713b; }
 .mb-reader-close-btn .close-x { font-size:1.6rem; line-height:1; }
 .mb-reader-close-btn:focus-visible { outline:3px solid #2563eb; outline-offset:2px; }

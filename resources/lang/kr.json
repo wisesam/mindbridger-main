@@ -239,5 +239,6 @@
   "Previous PDF Page": "이전 PDF 페이지",
   "Next PDF Page": "다음 PDF 페이지",
   "Previous Section": "이전 섹션",
-  "Next Section": "다음 섹션"
+  "Next Section": "다음 섹션",
+  "Elapsed days: :days": "경과 :days일"
 }

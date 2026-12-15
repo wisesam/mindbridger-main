@@ -84,72 +84,56 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   }
 
 
-  // Navigate the current PDF.js document without reloading the iframe.
-  let mbPageTimer = null;
-  function mbPageState() {
-    try {
-      const iframe = document.getElementById('pdfIframe');
-      const app = iframe.contentWindow.PDFViewerApplication;
-      if (!app || !app.pdfDocument || !app.pdfViewer) return null;
-      const total = app.pdfDocument.numPages;
-      const data = $('#fullscreenModal').data();
-      const start = Number(data.start), end = Number(data.end);
-      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start) return null;
-      // A server-generated excerpt has local page numbers starting at 1.
-      // A full PDF uses the original physical page numbers.
-      const excerpt = start > 1 && total <= end - start + 1;
-      const first = excerpt ? 1 : start;
-      const last = excerpt ? total : Math.min(total, end);
-      if (first > last) return null;
-      const current = app.pdfViewer.currentPageNumber;
-      return {viewer: app.pdfViewer, current, first, last, offset: excerpt ? start - 1 : 0};
-    } catch (error) { return null; }
+  // Navigate the book ToC without closing the PDF modal.
+  // Keep navigation in DOM/ToC order, including single-page and multi-page entries.
+  let mbActiveTocButton = null;
+  function mbTocEntries() {
+    return Array.from(document.querySelectorAll('#tocAccordion button[onclick="goToPage(this)"]')).filter(button => {
+      const start = Number(button.getAttribute('data-start') || button.getAttribute('data-page'));
+      const end = Number(button.getAttribute('data-end') || start);
+      return Number.isInteger(start) && start > 0 && Number.isInteger(end) && end >= start;
+    });
   }
-  function mbUpdatePageControls() {
-    const state = mbPageState();
-    const prev = document.getElementById('mbPrevPage');
-    const next = document.getElementById('mbNextPage');
-    const label = document.getElementById('mbPagePosition');
-    if (!prev || !next || !label) return;
-    prev.disabled = !state || state.current <= state.first;
-    next.disabled = !state || state.current >= state.last;
-    label.textContent = state ? (state.current + state.offset) + ' / ' + (state.last + state.offset) : '…';
+  function mbAdjacentToc(delta) {
+    const entries = mbTocEntries();
+    const index = entries.indexOf(mbActiveTocButton);
+    return index < 0 ? null : entries[index + delta] || null;
   }
-  function mbMovePage(delta) {
-    const state = mbPageState();
-    if (!state) return;
-    const target = Math.max(state.first, Math.min(state.last, state.current + delta));
-    state.viewer.currentPageNumber = target;
-    mbUpdatePageControls();
+  function mbUpdateTocControls() {
+    const previous = document.getElementById('mbPrevToc');
+    const next = document.getElementById('mbNextToc');
+    if (previous) previous.disabled = !mbAdjacentToc(-1);
+    if (next) next.disabled = !mbAdjacentToc(1);
   }
-  function mbAddPageControls() {
+  function mbMoveToc(delta) {
+    const target = mbAdjacentToc(delta);
+    if (!target) return;
+    goToPage(target);
+  }
+  function mbAddTocControls() {
     const group = document.createElement('span');
     group.className = 'btn-group btn-group-sm ml-2 align-items-center';
     const previous = document.createElement('button');
-    previous.type = 'button'; previous.id = 'mbPrevPage';
-    previous.className = 'btn btn-outline-secondary';
-    previous.textContent = '‹ ' + @json(__('Previous Page'));
-    previous.onclick = () => mbMovePage(-1);
-    const position = document.createElement('span');
-    position.id = 'mbPagePosition'; position.className = 'small px-2 text-nowrap';
-    position.setAttribute('aria-live', 'polite');
+    previous.type = 'button'; previous.id = 'mbPrevToc';
+    previous.className = 'btn btn-outline-primary';
+    previous.textContent = '<<';
+    previous.title = @json(__('Previous Section'));
+    previous.setAttribute('aria-label', previous.title);
+    previous.onclick = () => mbMoveToc(-1);
     const next = document.createElement('button');
-    next.type = 'button'; next.id = 'mbNextPage';
-    next.className = 'btn btn-outline-secondary';
-    next.textContent = @json(__('Next Page')) + ' ›';
-    next.onclick = () => mbMovePage(1);
-    group.append(previous, position, next);
+    next.type = 'button'; next.id = 'mbNextToc';
+    next.className = 'btn btn-outline-primary';
+    next.textContent = '>>';
+    next.title = @json(__('Next Section'));
+    next.setAttribute('aria-label', next.title);
+    next.onclick = () => mbMoveToc(1);
+    group.append(previous, next);
     document.getElementById('fullscreenModalLabel').appendChild(group);
-    clearInterval(mbPageTimer);
-    mbUpdatePageControls();
-    mbPageTimer = setInterval(mbUpdatePageControls, 300);
-  }
-  function mbStopPageControls() {
-    clearInterval(mbPageTimer);
-    mbPageTimer = null;
+    mbUpdateTocControls();
   }
 
   function goToPage(button) {
+    mbActiveTocButton = button;
     // Read attributes
     var idx = button.getAttribute('data-idx');
     var page  = button.getAttribute('data-page');   // single anchor page
@@ -166,10 +150,9 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     // Keep values on the modal instance for the lifecycle
     $('#fullscreenModal').data({ idx:idx, page: page, start: start, end: end, rf: rf, rid: rid, status: status });
 
-    $('#fullscreenModal')
-      .off('shown.bs.modal.pdf hidden.bs.modal.pdf')
-      .on('shown.bs.modal.pdf', function () {
-        var data = $(this).data();
+    const $readerModal = $('#fullscreenModal');
+    function renderActiveToc() {
+        var data = $readerModal.data();
         var viewerUrl = buildViewerUrl(data.rf, data.rid, data.start, data.end);
 
         document.getElementById('pdfIframe').src = viewerUrl;
@@ -197,7 +180,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         const langSelect = document.createElement('select');
         langSelect.id = 'bilingualTargetLanguage';
         langSelect.className = 'custom-select custom-select-sm ml-2';
-        langSelect.style.cssText = 'width:auto;max-width:220px;vertical-align:middle;font-size:0.85rem;';
+        langSelect.style.cssText = 'width:132px;max-width:100%;min-width:0;vertical-align:middle;font-size:0.8rem;text-overflow:ellipsis;';
         langSelect.setAttribute('aria-label', @json(__('Choose bilingual translation language')));
         const languageChoices = [
             ['', '🌐 ' + @json(__('Bilingual read…'))],
@@ -240,13 +223,16 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         heading.appendChild(langSelect);
 
             
-        mbAddPageControls();
-      })
+        mbAddTocControls();
+    }
+    $readerModal.off('shown.bs.modal.pdf hidden.bs.modal.pdf')
+      .on('shown.bs.modal.pdf', renderActiveToc)
       .on('hidden.bs.modal.pdf', function () {
-        mbStopPageControls();
-        document.getElementById('pdfIframe').src = 'about:blank'; // free resources
-      })
-      .modal('show');
+        mbActiveTocButton = null;
+        document.getElementById('pdfIframe').src = 'about:blank';
+      });
+    if ($readerModal.hasClass('show')) renderActiveToc();
+    else $readerModal.modal('show');
   }
 
 // change the section's status of the reading history
@@ -816,10 +802,20 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                         <!-- Fullscreen Modal: For the section of book -->
                         <!-- Large Close button for the PARENT PDF viewer (not the bilingual reader). -->
                         <style>
+
+/* Compact reader toolbar; wrap only when the available width requires it. */
+#fullscreenModalLabel { flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:5px; font-size:1rem; }
+#fullscreenModalLabel > * { flex-shrink:0; }
+#fullscreenModalLabel > .ml-2 { margin-left:0 !important; }
+#fullscreenModalLabel .mb-toc-title { flex:0 1 auto; min-width:0; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#fullscreenModalLabel #mbSectionTimes { white-space:nowrap; }
+#fullscreenModalLabel #mbPrevToc, #fullscreenModalLabel #mbNextToc { min-width:38px; font-weight:700; }
+#fullscreenModal .modal-header { align-items:center; gap:6px; padding:4px 8px !important; }
+
                           #fullscreenModal .mb-pdf-close {
                             display: inline-flex; align-items: center; justify-content: center;
-                            gap: 10px; flex-shrink: 0; min-height: 50px; min-width: 132px;
-                            padding: 9px 18px; border: 2px solid #334E68;
+                            gap: 6px; flex-shrink: 0; min-height: 36px; min-width: 90px;
+                            padding: 5px 10px; border: 2px solid #334E68;
                             border-radius: 9px; background: #334E68; color: #fff;
                             font-size: 1.06rem; font-weight: 700; line-height: 1.2;
                             cursor: pointer;

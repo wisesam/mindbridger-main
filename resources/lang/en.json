@@ -233,11 +233,12 @@
   "Choose bilingual translation language": "Choose bilingual translation language",
   "AI Assistant": "AI Assistant",
   "AI summary and quiz": "AI summary and quiz",
-  "Write Summary": "Write Summary",
+  "Write Summary": "Summary",
   "Previous Page": "Previous Page",
   "Next Page": "Next Page",
   "Previous PDF Page": "Previous PDF Page",
   "Next PDF Page": "Next PDF Page",
   "Previous Section": "Previous Section",
-  "Next Section": "Next Section"
+  "Next Section": "Next Section",
+  "Elapsed days: :days": "Elapsed days: :days"
 }

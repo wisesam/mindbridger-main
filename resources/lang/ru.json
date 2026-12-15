@@ -239,5 +239,6 @@
   "Previous PDF Page": "Предыдущая страница PDF",
   "Next PDF Page": "Следующая страница PDF",
   "Previous Section": "Предыдущий раздел",
-  "Next Section": "Следующий раздел"
+  "Next Section": "Следующий раздел",
+  "Elapsed days: :days": "Прошло дней: :days"
 }
