@@ -837,6 +837,9 @@ class BookAIAdvisorController extends Controller
      */
     public function translateSection(Request $request, $book)
     {
+        if ($request->input('action') === 'read_audio') {
+            return $this->readBookAudio($request, $book);
+        }
         $languageNames = [
             'id' => 'Indonesian',
             'ko' => 'Korean',
@@ -1050,6 +1053,7 @@ class BookAIAdvisorController extends Controller
             return response()->json([
                 'target_language' => $targetCode,
                 'translations' => $translations,
+                'audio_keys' => $isGuest ? [] : $segmentKeys,
                 'cache_hits' => $initialHits,
             ]);
         } catch (\Illuminate\Contracts\Cache\LockTimeoutException $e) {
@@ -1209,4 +1213,107 @@ PROMPT,
         ksort($sorted);
         return array_values($sorted);
     }
+
+    private function readBookAudio(Request $request, $book)
+    {
+        abort_unless(Auth::check(), 401);
+        $inst = session('lib_inst');
+        abort_if(!$inst && config('app.multi_inst'), 403);
+        $inst = $inst ?: config('app.inst', 1);
+        $record = Book::where('inst', $inst)->where('id', $book)->firstOrFail();
+        abort_unless($record->canViewBook() && $record->canReadEresource(), 403);
+        $input = $request->validate([
+            'segment' => 'required|string|size:64',
+            'side' => 'required|in:original,translation',
+            'source' => 'required|string|max:1100',
+        ]);
+        $row = DB::table('book_translations')->where('inst', (string) $inst)
+            ->where('book_id', (string) $record->id)->where('cache_key', $input['segment'])->first();
+        abort_unless($row && hash_equals($row->source_hash, hash('sha256', $input['source'])), 422);
+        $pair = json_decode($row->translation_data, true);
+        abort_unless($this->validSavedTranslation($pair) && !$pair['skip'], 422);
+        $original = $input['side'] === 'original' || $pair['already_target'];
+        $text = $original ? $input['source'] : $pair['translated'];
+        $language = $original ? (config('book_audio.languages', [])[(string) $record->c_lang] ?? 'auto') : $row->target_lang;
+        $model = config('book_audio.model');
+        $voice = config('book_audio.voice');
+        $hash = hash('sha256', $text);
+        $key = hash('sha256', json_encode(['v1', (string) $inst, (string) $record->id,
+            $language, $hash, $model, $voice], JSON_THROW_ON_ERROR));
+        $stem = 'book_audio/' . substr($key, 0, 2) . '/' . $key;
+        $findFile = static function () use ($stem) {
+            foreach (['.mp3', '.wav'] as $ext) {
+                $candidate = storage_path('app/private/' . $stem . $ext);
+                clearstatcache(true, $candidate);
+                if (is_file($candidate) && filesize($candidate) > 100) return $stem . $ext;
+            }
+            return null;
+        };
+        $table = fn () => DB::table('book_audios')->where('cache_key', $key);
+        $serve = function ($path) use ($table) {
+            $table()->increment('play_count');
+            $mime = substr($path, -4) === '.wav' ? 'audio/wav' : 'audio/mpeg';
+            return response()->file(storage_path('app/private/' . $path), ['Content-Type' => $mime,
+                'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+        };
+        $path = $findFile();
+        if ($path && $table()->exists()) return $serve($path);
+        $lock = Cache::lock('book-audio:' . $key, 90);
+        if (!$lock->get()) return response()->json(['message' => 'Preparing audio'], 409);
+        $tmp = null;
+        try {
+            $path = $findFile();
+            if (!$path) {
+                if (!\App\Support\BookAudioAvailability::ready()) {
+                    return response()->json(['message' => 'Device voice only'], 503);
+                }
+                $allowed = Cache::lock('book-audio-budget', 5)->block(2, function () {
+                    $daily = 'book-audio-day:' . now()->toDateString();
+                    $user = 'book-audio-user:' . Auth::id();
+                    if (config('book_audio.daily') < 1 || RateLimiter::tooManyAttempts($daily, config('book_audio.daily')) ||
+                        RateLimiter::tooManyAttempts($user, 40)) return false;
+                    RateLimiter::hit($daily, 86400);
+                    RateLimiter::hit($user, 60);
+                    return true;
+                });
+                if (!$allowed) return response()->json(['message' => 'Audio limit reached'], 429);
+                $dir = dirname(storage_path('app/private/' . $stem));
+                if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
+                    throw new \RuntimeException('Cannot create private book audio folder');
+                }
+                $tmp = tempnam($dir, 'part-');
+                if (!$tmp) throw new \RuntimeException('Cannot create audio file');
+                $job = \App\Support\BookAudioAvailability::process([
+                    config('book_audio.python'), base_path('scripts/book_audio.py')
+                ]);
+                $job->setTimeout(55);
+                $job->setInput(json_encode(compact('model', 'voice', 'text', 'language') +
+                    ['key' => config('book_audio.key')], JSON_THROW_ON_ERROR));
+                $job->run();
+                $bytes = $job->getOutput();
+                $mp3 = substr($bytes, 0, 3) === 'ID3';
+                $wav = substr($bytes, 0, 4) === 'RIFF' && substr($bytes, 8, 4) === 'WAVE';
+                if (!$job->isSuccessful() || strlen($bytes) <= 100 || (!$mp3 && !$wav)) {
+                    throw new \RuntimeException('Book audio failed. Check Python and Realtime API access.');
+                }
+                $path = $stem . ($mp3 ? '.mp3' : '.wav');
+                $file = storage_path('app/private/' . $path);
+                if (file_put_contents($tmp, $bytes) !== strlen($bytes) || !rename($tmp, $file)) {
+                    throw new \RuntimeException('Cannot save book audio');
+                }
+                $tmp = null;
+            }
+            $table()->updateOrInsert(['cache_key' => $key], [
+                'inst' => (string) $inst, 'book_id' => (string) $record->id,
+                'language' => $language, 'text_hash' => $hash, 'model' => $model, 'voice' => $voice,
+                'audio_path' => $path, 'file_size' => filesize(storage_path('app/private/' . $path)),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            return $serve($path);
+        } finally {
+            if ($tmp && is_file($tmp)) unlink($tmp);
+            $lock->release();
+        }
+    }
+
 }
