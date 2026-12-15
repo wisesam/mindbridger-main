@@ -28,7 +28,7 @@ final class BookAudioAvailability
     public static function ready(): bool
     {
         try {
-            if (self::diagnosticsVisible()) {
+            if (PHP_SAPI !== 'cli' && self::diagnosticsVisible()) {
                 return self::diagnostics()['ready'];
             }
             $python = trim((string) config('book_audio.python'));
@@ -54,7 +54,7 @@ final class BookAudioAvailability
 
     public static function diagnostics(): array
     {
-        if (!self::diagnosticsVisible()) return ['ready' => false, 'checks' => []];
+        if (PHP_SAPI !== 'cli' && !self::diagnosticsVisible() && !(auth()->check() && auth()->user()->isAdmin())) return ['ready' => false, 'checks' => []];
         // Request-local memoization; never cache the diagnostic across requests.
         $request = request();
         $attribute = 'mb_audio_diagnostics_v1';

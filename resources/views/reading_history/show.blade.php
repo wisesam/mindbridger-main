@@ -27,6 +27,23 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
 @extends('layouts.root')
 @section('content')
+@php
+    $mbViewName = 'Reading History';
+    $mbAudioReady = \App\Support\BookAudioAvailability::ready();
+    $mbExpand = !$mbAudioReady || request()->query('audio_debug') === '1';
+    $mbReport = null;
+    if ($isAdmin && $mbExpand) {
+        try {
+            $mbReport = \App\Support\BookAudioAvailability::diagnostics();
+        } catch (\Throwable $e) {
+            $mbReport = ['ready' => false, 'checks' => []];
+        }
+    }
+@endphp
+<div class="container my-2" id="mbAudioCheckPage">
+    @include('shared.book_audio_check')
+</div>
+
 <!-- FontAwesome CDN -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
@@ -1709,7 +1726,12 @@ a.badge.badge-olive:focus {
    <button type="button" class="mb-reader-close-btn" data-dismiss="modal" aria-label="Close bilingual reader"><span>{{ __('Close') }}</span><span class="close-x" aria-hidden="true">&times;</span></button>
 </div>
    <div id="loadingIndicator" class="loading-indicator" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="progress">Preparing PDF text…</span></div>
-@if (\App\Support\BookAudioAvailability::ready())
+@if ($isAdmin)
+<div style="width:100%">
+    @include('shared.book_audio_check', ['mbExpand' => false])
+</div>
+@endif
+@if ($mbAudioReady)
    <div class="mb-audio-bar" role="group" aria-label="Read aloud">
     <button type="button" data-narrate="original" disabled>▶ Play · Original</button>
     <button type="button" data-narrate="translation" disabled>▶ Play · Translation</button>
