@@ -6,6 +6,7 @@ const sourceReader = (() => {
     jv:'Javanese', ms:'Malay', mn:'Mongolian', pa:'Punjabi', pt:'Portuguese',
     ru:'Russian', es:'Spanish', ta:'Tamil', te:'Telugu', tr:'Turkish', ur:'Urdu', vi:'Vietnamese'
   };
+  const locales = {'en': 'en-US', 'ko': 'ko-KR', 'id': 'id-ID', 'ar': 'ar-SA', 'bn': 'bn-BD', 'zh': 'zh-CN', 'fr': 'fr-FR', 'de': 'de-DE', 'hi': 'hi-IN', 'it': 'it-IT', 'ja': 'ja-JP', 'jv': 'jv-ID', 'ms': 'ms-MY', 'mn': 'mn-MN', 'pa': 'pa-IN', 'pt': 'pt-BR', 'ru': 'ru-RU', 'es': 'es-ES', 'ta': 'ta-IN', 'te': 'te-IN', 'tr': 'tr-TR', 'ur': 'ur-PK', 'vi': 'vi-VN'};
   const code = raw => {
     const key = String(raw || '').trim().toLowerCase().split(/[-_]/)[0];
     return Object.hasOwnProperty.call(known,key) ? key : 'auto';
@@ -13,20 +14,30 @@ const sourceReader = (() => {
   const catalog = code(config.sourceLang);
   const metadata = new WeakMap();
   function guess(sample) {
-    const text = sample.normalize('NFC').toLowerCase();
+    const text = sample.replace(/[\uFB50-\uFDFF\uFE70-\uFEFC]/gu, c=>c.normalize('NFKC'))
+      .normalize('NFC').toLowerCase();
     const scripts = [
       ['ko',/[가-힣]/gu],['ja',/[ぁ-ヿ]/gu],['bn',/[\u0980-\u09ff]/gu],
       ['ta',/[\u0b80-\u0bff]/gu],['te',/[\u0c00-\u0c7f]/gu],['pa',/[\u0a00-\u0a7f]/gu],
       ['hi',/[\u0900-\u097f]/gu],['mn',/[\u1820-\u18aa]/gu]
     ];
-    for (const [lang,re] of scripts) if ((text.match(re)||[]).length >= 2) return lang;
-    if (/[一-鿿]{2}/u.test(text)) return 'zh';
-    if (/[а-яёөү]{2}/u.test(text)) return /[өү]|\s(байна|болон|бид|хүн)\s/u.test(text) ? 'mn' : 'ru';
-    if (/[\u0600-\u06ff]{2}/u.test(text)) return /[ٹڈڑںھۓے]/u.test(text) ? 'ur' : 'ar';
+    const count = re => (text.match(re)||[]).length;
+    const letters = count(/\p{L}/gu);
+    if (letters < 2) return 'auto';
+    const majority = letters / 2;
+    const han = count(/[一-鿿]/gu), kana = count(/[ぁ-ヿ]/gu);
+    if (kana && han + kana > majority) return 'ja';
+    for (const [lang,re] of scripts) if (count(re) > majority) return lang;
+    if (han > majority) return 'zh';
+    if (count(/[а-яёөү]/gu) > majority) return /[өү]|(?:^|\s)(сайн|байна|болон|бид|хүн|монгол)(?:\s|$)/u.test(text) ? 'mn' : 'ru';
+    if (count(/(?=\p{L})\p{Script=Arabic}/gu) > majority) return /[ٹڈڑںھۓے]/u.test(text) ? 'ur' : 'ar';
+    if (count(/\p{Script=Latin}/gu) <= majority) return 'auto';
     const words = new Set(text.match(/\p{L}+/gu) || []);
     const clues = {
-      en:'the and that this with from for once upon there was were have had his her just like me you of is are to in',
-      id:'yang dan untuk adalah dengan dari dalam ini itu tidak saya mereka sebuah ada di ke anak pada akan kita sebagai juga dia',
+      en:'the and that this with from for once upon there was were have had his her just like me you of is are to in hello my name we our they a book story about',
+      id:'yang dan untuk adalah dengan dari dalam ini itu tidak saya mereka sebuah ada di ke anak pada akan kita sebagai juga dia seorang suatu hari buku bahasa indonesia selamat pagi terima kasih bisa karena sangat sedang membaca bersama belajar kami pergi sekolah aku rumah cerita apa kabar kamu orang ingin sudah semua waktu',
+      ms:'ialah kerana boleh daripada malaysia kanak sekolahnya kereta hendak mereka itu dengan ini saya yang dan tidak',
+      jv:'aku kowe dheweke iki kuwi lan ing kanggo sing ana ora karo sawijining bocah padha',
       es:'el los las una que para con del por como está pero más',
       fr:'le les une des dans pour avec est pas vous sur aux',
       de:'der die das und ein eine nicht mit ist sich von den',
@@ -35,12 +46,15 @@ const sourceReader = (() => {
       vi:'của và là một những trong người không có được này',
       tr:'bir ve bu için ile olan değil gibi çok daha'
     };
+    if (['kerana','ialah','malaysia','daripada','hendak'].some(w=>words.has(w)) && !words.has('indonesia')) return 'ms';
     const scores = Object.entries(clues).map(([lang,hints]) =>
       [lang,hints.split(' ').filter(w => words.has(w)).length]).sort((a,b)=>b[1]-a[1]);
     return scores[0][1] >= 2 && scores[0][1] > scores[1][1] ? scores[0][0] : 'auto';
   }
   async function detect(pdf,segments) {
-    if (catalog !== 'auto') return catalog;
+    const sample = segments.join(' ').slice(0,10000);
+    const detected = guess(sample);
+    if (detected !== 'auto') return detected;
     if (!metadata.has(pdf)) {
       metadata.set(pdf,(async () => {
         try {
@@ -50,11 +64,26 @@ const sourceReader = (() => {
       })());
     }
     const tag = await metadata.get(pdf);
-    return tag === 'auto' ? guess(segments.join(' ').slice(0,5000)) : tag;
+    return fallback(sample, tag !== 'auto' ? tag : catalog);
   }
-  function label() {
-    return known[config.sourceLang] || 'Auto';
+  function fallback(text, hint) {
+    const letters = text.match(/\p{L}/gu) || [];
+    if (letters.length >= 4 && letters.every(c=>/\p{Script=Latin}/u.test(c)) &&
+        !['en','id','ms','jv','fr','de','it','pt','es','tr','vi'].includes(hint)) return 'auto';
+    return hint;
   }
+  const detectedRows = new WeakMap();
+  function original(row) {
+    if (!row) return config.sourceLang;
+    const text = row.querySelector('.original').textContent;
+    const hint = row.dataset.sourceLang || config.sourceLang;
+    if (detectedRows.get(row)?.text !== text) detectedRows.set(row,{text,lang:guess(text)});
+    const {lang} = detectedRows.get(row);
+    if ((lang === 'zh' && hint === 'ja' && !/[ぁ-ヿ]/u.test(text)) ||
+        (lang === 'ru' && hint === 'mn') || (lang === 'ar' && hint === 'ur')) return hint;
+    return lang === 'auto' ? fallback(text,hint) : lang;
+  }
+  function label(lang = original()) { return known[lang] || 'Auto'; }
   function display(lang) {
     config.sourceLang = lang;
     const heading = document.querySelector('#bilingualReaderModal .language-head');
@@ -68,7 +97,7 @@ const sourceReader = (() => {
       title.textContent = 'Original · ' + label() + ' ';
     }
   }
-  return {detect,label,display,catalog};
+  return {detect,label,display,catalog,original,known,locales};
 })();
 const narration = (() => {
   const root = document.getElementById('bilingualReaderModal');
@@ -82,6 +111,7 @@ const narration = (() => {
   const cell = (row, side) => row.querySelector('.' + sides[side]);
   let context, current, marked, loading, targetLang, labels, positions = [0,0];
   const highlights = new Set();
+  const language = (run,row) => run.side ? run.target : sourceReader.original(row);
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'btn btn-sm btn-outline-secondary';
@@ -112,7 +142,7 @@ const narration = (() => {
       const active = current && current.side === i;
       const action = active ? (current.paused ? 'Resume' : 'Pause') : 'Play';
       button.textContent = (action === 'Pause' ? 'Ⅱ ' : '▶ ') + action + ' · ' + labels[i];
-      if (i === 0) button.textContent += ' · ' + sourceReader.label();
+      if (i === 0) button.textContent += ' · ' + sourceReader.label(sourceReader.original(list[positions[0]]));
       button.hidden = i === 1 && targetLang === 'original';
       button.style.display = button.hidden ? 'none' : '';
       button.disabled = button.hidden || !list.length;
@@ -120,6 +150,11 @@ const narration = (() => {
     });
     list.forEach(row => sides.forEach((name,i) => {
       const el = cell(row,i);
+      if (el && i === 0) {
+        const lang = sourceReader.original(row);
+        el.lang = sourceReader.locales[lang] || '';
+        el.dir = lang === 'ar' ? 'rtl' : 'auto';
+      }
       if (!el || el.dataset.mbAction === (marking() ? 'mark' : 'play')) return;
       el.dataset.mbAction = marking() ? 'mark' : 'play';
       el.tabIndex = 0;
@@ -178,7 +213,8 @@ const narration = (() => {
           method:'POST', credentials:'same-origin', signal,
           headers:{'Content-Type':'application/json', Accept:'application/json','X-CSRF-TOKEN':config.csrf},
           body:JSON.stringify({action:'read_audio',side:sides[run.side],segment:row.dataset.audioKey,
-            source_lang:row.dataset.sourceLang || 'auto',original_only:targetLang === 'original',
+            source_lang:row.dataset.sourceLang || 'auto',original_only:run.target === 'original',
+            playback_lang:language(run,row),
             source:cell(row,0).textContent})
         });
         if (r.status === 409) {
@@ -198,23 +234,33 @@ const narration = (() => {
     const row = rows()[positions[run.side]+1];
     if (row) run.ahead = {row, promise:load(run,row)};
   }
-  function device(run, text, lang, done) {
+  async function device(run, text, lang, done) {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       stop('Audio unavailable on this device. Please retry later.');
       return;
     }
-    if (lang === 'auto') {
-      lang = /[가-힣]/.test(text) ? 'ko' : /[ぁ-ヿ]/.test(text) ? 'ja' :
-        /[一-鿿]/.test(text) ? 'zh' : /[؀-ۿ]/.test(text) ? 'ar' : '';
+    const locale = sourceReader.locales[lang];
+    if (!locale) return stop('Language unclear. Retry AI narration for this block.');
+    const synth = window.speechSynthesis;
+    const tag = voice => voice.lang.toLowerCase().replaceAll('_','-').replace(/^in(-|$)/,'id$1');
+    let voices = synth.getVoices();
+    for (let retry=0; !voices.length && retry<10; retry++) {
+      await new Promise(resolve=>setTimeout(resolve,80));
+      if (current !== run) return;
+      voices = synth.getVoices();
     }
+    const voice = voices.find(v=>tag(v) === locale.toLowerCase()) ||
+                  voices.find(v=>tag(v).split('-')[0] === lang);
+    if (!voice) return stop('No ' + sourceReader.label(lang) + ' device voice available. Install one or retry AI audio.');
     const utterance = new SpeechSynthesisUtterance(text);
-    if (lang) utterance.lang = lang;
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
     run.speech = utterance;
     utterance.onend = done;
     utterance.onerror = () => {
       if (current === run) stop('Device voice unavailable. Check installed voices.');
     };
-    status.textContent = 'Device voice · ' + labels[run.side];
+    status.textContent = 'Device voice · ' + voice.lang;
     window.speechSynthesis.speak(utterance);
   }
   async function next(run) {
@@ -232,6 +278,7 @@ const narration = (() => {
       return;
     }
     const el = cell(row,side);
+    if (!side) buttons[0].textContent = 'Ⅱ Pause · Original · ' + sourceReader.label(language(run,row));
     select(el);
     if (!run.clicked) el.scrollIntoView({block:'nearest',behavior:'auto'});
     run.clicked = false;
@@ -260,14 +307,14 @@ const narration = (() => {
           run.started = context.currentTime;
           node.start(0,run.offset);
           run.node = node;
-          status.textContent = 'AI-generated voice · ' + labels[side];
+          status.textContent = 'AI-generated voice · ' + sourceReader.label(language(run,row));
           preload(run);
           return;
         } catch (_) { run.buffer = null; }
       }
       run.local = true;
     }
-    device(run,el.textContent,side ? targetLang : (row.dataset.sourceLang || config.sourceLang),done);
+    device(run,el.textContent,language(run,row),done);
   }
   function pause() {
     const old = current;
@@ -287,7 +334,7 @@ const narration = (() => {
     const saved = same ? current : null;
     stop();
     if (clicked) positions[side] = index;
-    const run = current = {side,clicked,abort:new AbortController(),local:!config.audioMember,
+    const run = current = {side,clicked,target:targetLang,abort:new AbortController(),local:!config.audioMember,
       buffer:saved?.buffer,offset:saved?.offset || 0};
     render();
     try {

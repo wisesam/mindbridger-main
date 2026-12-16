@@ -1491,6 +1491,9 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     padding:12px 16px; margin:14px 0; break-inside:avoid; }
   #bilingualReaderModal .original { display:block; white-space:pre-wrap; font-weight:600; color:#1e293b; }
   #bilingualReaderModal .translation { display:block; white-space:pre-wrap; margin-top:3px; color:#0f766e; }
+  #bilingualReaderModal .pair [dir="rtl"],
+  #bilingualReaderModal .pair [dir="auto"] { text-align:start; unicode-bidi:isolate; }
+  #bilingualReaderModal .pair :lang(ar) { line-height:1.95; letter-spacing:normal; }
   #bilingualReaderModal .muted { color:#64748b; }
   #bilingualReaderModal .error { color:#b91c1c; }
   #bilingualReaderModal .notice { margin:14px 0; }
@@ -1906,7 +1909,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     }
 
     function gapInEm(a, b) {
-      if (!a || a.dir === 'rtl' || b.dir === 'rtl' || a.dir === 'ttb' || b.dir === 'ttb') return null;
+      if (!a || (a.dir === 'rtl') !== (b.dir === 'rtl') || a.dir === 'ttb' || b.dir === 'ttb') return null;
       const t = a.transform, u = b.transform;
       if (!t || !u || !Number.isFinite(a.width) || a.width <= 0) return null;
       const len = Math.hypot(t[0], t[1]);
@@ -1917,16 +1920,42 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
       const dx = u[4] - t[4], dy = u[5] - t[5];
       if ((x * u[0] + y * u[1]) / nextLen < 0.98 ||
           Math.abs(dx * y - dy * x) > 0.35 * em) return null;
-      const gap = (dx * x + dy * y - a.width) / em;
+      const advance = dx * x + dy * y;
+      const gap = (a.dir === 'rtl' ? -advance - b.width : advance - a.width) / em;
       return Number.isFinite(gap) && gap >= -0.35 ? gap : null;
     }
 
-    for (const item of items) {
-      const part = String(item.str || '').replace(/[\u200B\uFEFF]/gu, '');
+    // PDF.js already orders characters inside each run. Correct only adjacent
+    // Arabic runs emitted left-to-right on a single horizontal baseline.
+    function* logicalRuns() {
+      for (let i=0; i<items.length; i++) {
+        const first = items[i], t = first.transform;
+        const rtl = item => item.dir === 'rtl' && /\p{Script=Arabic}/u.test(item.str);
+        let end = i;
+        if (rtl(first) && t && t[0] > 0 && !t[1]) {
+          while (!items[end].hasEOL && end+1 < items.length) {
+            const next = items[end+1], u = next.transform, prev = items[end];
+            if (!rtl(next) || !u || u[0] <= 0 || u[1] ||
+                Math.abs(u[5]-t[5]) > 0.3*Math.abs(t[3]) ||
+                !(u[4] > prev.transform[4]) ||
+                u[4]-prev.transform[4]-prev.width > 2*Math.abs(t[3])) break;
+            end++;
+          }
+        }
+        if (end === i) yield first;
+        else {
+          for (let k=end; k>=i; k--) yield {...items[k],hasEOL:k===i && items[end].hasEOL};
+          i=end;
+        }
+      }
+    }
+    for (const item of logicalRuns()) {
+      const part = String(item.str || '').replace(/[\u200B\uFEFF\u061C\u200E\u200F]/gu, '')
+        .replace(/[\uFB50-\uFDFF\uFE70-\uFEFC]/gu, c=>c.normalize('NFKC'));
       if (part) {
         // Keep explicit whitespace. Only infer missing separators between runs.
         if (current && !/\s$/u.test(current) && !/^\s/u.test(part) &&
-            !/^[,.;:!?%)\]”、。！？：；，」』】）\p{M}]/u.test(part) &&
+            !/^[،؛؟۔,.;:!?%)\]”、。！？：；，」』】）\p{M}]/u.test(part) &&
             !/[(\[“「『【（]$/u.test(current)) {
           const gap = gapInEm(previous, item);
           const korean = /\p{Script=Hangul}$/u.test(current) && /^\p{Script=Hangul}/u.test(part);
@@ -1948,8 +1977,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     const s = String(text || '').trim();
     if (s.length < 35) return false; // Leave short fragments to AI for context.
     const chars = Array.from(s);
-    const punctuation = chars.filter(ch => /[^\p{L}\p{N}\s]/u.test(ch)).length;
-    const words = chars.filter(ch => /[\p{L}\p{N}]/u.test(ch)).length;
+    const punctuation = chars.filter(ch => /[^\p{L}\p{M}\p{N}\s]/u.test(ch)).length;
+    const words = chars.filter(ch => /[\p{L}\p{M}\p{N}]/u.test(ch)).length;
     const singles = (s.match(/(?:^|[^A-Za-z])[A-Za-z](?=$|[^A-Za-z])/g) || []).length;
     const punctRate = punctuation / chars.length;
     const textRate = words / chars.length;
@@ -2029,10 +2058,10 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
       }
       let parts;
       if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
-        parts = [...new Intl.Segmenter('en', {granularity: 'sentence'}).segment(paragraph)]
+        parts = [...new Intl.Segmenter(/\p{Script=Arabic}/u.test(paragraph) ? 'ar' : 'en', {granularity: 'sentence'}).segment(paragraph)]
           .map(item => item.segment.trim()).filter(Boolean);
       } else {
-        parts = paragraph.split(/(?<=[.!?。！？]["'”’)?\]]?)\s+(?=[^\s])/u).filter(Boolean);
+        parts = paragraph.split(/(?<=[.!?؟۔。！？]["'”’)?\]]?)\s+(?=[^\s])/u).filter(Boolean);
       }
       const sentences = [];
       let pending = '';
@@ -2194,9 +2223,12 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
       const row = popupElement(doc, 'div', 'pair');
       row.dataset.audioKey = translated.audioKey || '';
       row.dataset.sourceLang = config.sourceLang;
-      row.appendChild(popupElement(doc, 'div', 'original', source));
+      const original = popupElement(doc, 'div', 'original', source);
+      original.dir = 'auto';
+      row.appendChild(original);
       const translation = popupElement(doc, 'div', 'translation', targetText);
       translation.setAttribute('lang', target);
+      translation.dir = target === 'ar' ? 'rtl' : 'auto';
       row.appendChild(translation);
       container.appendChild(row);
       displayed++;
@@ -2316,7 +2348,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         const lines = await extractLines(pdf, pdfPage);
         if (myRun !== activeRun || !isReaderOpen()) return;
         const segments = sentencesFromLines(lines);
-        if (segments.length && config.sourceLang === 'auto') {
+        if (segments.length) {
           const detected = await sourceReader.detect(pdf,segments);
           if (myRun !== activeRun || signal.aborted || !isReaderOpen()) return;
           sourceReader.display(detected);
@@ -2347,8 +2379,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
               row.dataset.audioKey = keys[i] || '';
               row.dataset.sourceLang = config.sourceLang;
               const text = popupElement(doc,'div','original',source);
-              if (config.sourceLang !== 'auto') text.lang = config.sourceLang;
               text.dir = 'auto';
+              if (config.sourceLang !== 'auto') text.lang = config.sourceLang;
               row.appendChild(text);
               container.appendChild(row);
             });

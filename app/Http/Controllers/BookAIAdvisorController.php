@@ -947,7 +947,7 @@ class BookAIAdvisorController extends Controller
         }
 
         $targetCode = $validated['target_language'];
-        $targetName = $languageNames[$targetCode];
+        $targetName = $targetCode === 'ar' ? 'Modern Standard Arabic (العربية الفصحى)' : $languageNames[$targetCode];
         $sourceHint = match ((string) $bookRecord->c_lang) {
             '10' => 'English',
             '1040' => 'Indonesian',
@@ -1246,6 +1246,7 @@ PROMPT,
             'side' => 'required|in:original,translation',
             'source' => 'required|string|max:1100',
             'source_lang' => 'sometimes|regex:/^(?:auto|[a-z]{2})$/D',
+            'playback_lang' => 'sometimes|string|in:auto,en,ko,id,ar,bn,zh,fr,de,hi,it,ja,jv,ms,mn,pa,pt,ru,es,ta,te,tr,ur,vi',
             'original_only' => 'sometimes|boolean',
         ]);
         $hint = $input['source_lang'] ?? 'auto';
@@ -1261,15 +1262,22 @@ PROMPT,
             abort_unless($row && hash_equals($row->source_hash, hash('sha256', $input['source'])), 422);
             $pair = json_decode($row->translation_data, true);
             abort_unless($this->validSavedTranslation($pair) && !$pair['skip'], 422);
-            $original = $input['side'] === 'original' || $pair['already_target'];
-            $text = $original ? $input['source'] : $pair['translated'];
+            $original = $input['side'] === 'original';
+            $text = ($original || $pair['already_target']) ? $input['source'] : $pair['translated'];
         }
         $catalog = config('book_audio.languages', [])[(string) $record->c_lang] ?? 'auto';
-        $language = $original ? ($catalog === 'auto' ? $hint : $catalog) : $row->target_lang;
+        // Keep the signed source hint independent of any pronunciation override.
+        if ($original) {
+            $language = $input['playback_lang'] ?? ($hint !== 'auto' ? $hint : $catalog);
+        } else {
+            $language = $row->target_lang;
+            abort_if(isset($input['playback_lang']) && $input['playback_lang'] !== $language, 422);
+        }
         $model = config('book_audio.model');
         $voice = config('book_audio.voice');
         $hash = hash('sha256', $text);
-        $key = hash('sha256', json_encode(['v1', (string) $inst, (string) $record->id,
+        $audioVersion = $language === 'ar' ? 'v3-ar' : 'v2-native';
+        $key = hash('sha256', json_encode([$audioVersion, (string) $inst, (string) $record->id,
             $language, $hash, $model, $voice], JSON_THROW_ON_ERROR));
         $stem = 'book_audio/' . substr($key, 0, 2) . '/' . $key;
         $findFile = static function () use ($stem) {
