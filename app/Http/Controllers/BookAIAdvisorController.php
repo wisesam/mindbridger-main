@@ -866,8 +866,10 @@ class BookAIAdvisorController extends Controller
             'vi' => 'Vietnamese',
         ];
 
+        $prepareOriginal = $request->input('action') === 'prepare_original';
         $validated = $request->validate([
-            'target_language' => 'required|in:' . implode(',', array_keys($languageNames)),
+            'target_language' => $prepareOriginal ? 'required|in:original' : 'required|in:' . implode(',', array_keys($languageNames)),
+            'source_lang' => 'sometimes|in:auto,' . implode(',', array_keys($languageNames)),
             'start_page'     => 'required|integer|min:1',
             'end_page'       => 'required|integer|min:1|gte:start_page',
             'segments'       => 'required|array|min:1|max:24',
@@ -933,6 +935,15 @@ class BookAIAdvisorController extends Controller
         ));
         if ($characters > 4200) {
             return response()->json(['message' => 'Translate smaller text batches (4200 characters maximum).'], 422);
+        }
+
+        // PDF.js supplies the same bounded batches as the translation workflow.
+        // No provider request, translation row or translation quota in original mode.
+        if ($prepareOriginal) {
+            $lang = $validated['source_lang'] ?? 'auto';
+            $keys = $isGuest ? [] : array_map(fn ($source) =>
+                $this->originalAudioKey($inst, $bookRecord->id, $lang, $source), $segments);
+            return response()->json(['original_only' => true, 'audio_keys' => $keys]);
         }
 
         $targetCode = $validated['target_language'];
@@ -1214,6 +1225,14 @@ PROMPT,
         return array_values($sorted);
     }
 
+    private function originalAudioKey($inst, $bookId, string $lang, string $text): string
+    {
+        // Bind playback to this account, institution, book, language and submitted text.
+        $payload = json_encode(['original-v1', (string) Auth::id(), (string) $inst,
+            (string) $bookId, $lang, $text], JSON_THROW_ON_ERROR);
+        return hash_hmac('sha256', $payload, (string) config('app.key'));
+    }
+
     private function readBookAudio(Request $request, $book)
     {
         abort_unless(Auth::check(), 401);
@@ -1226,15 +1245,27 @@ PROMPT,
             'segment' => 'required|string|size:64',
             'side' => 'required|in:original,translation',
             'source' => 'required|string|max:1100',
+            'source_lang' => 'sometimes|regex:/^(?:auto|[a-z]{2})$/D',
+            'original_only' => 'sometimes|boolean',
         ]);
-        $row = DB::table('book_translations')->where('inst', (string) $inst)
-            ->where('book_id', (string) $record->id)->where('cache_key', $input['segment'])->first();
-        abort_unless($row && hash_equals($row->source_hash, hash('sha256', $input['source'])), 422);
-        $pair = json_decode($row->translation_data, true);
-        abort_unless($this->validSavedTranslation($pair) && !$pair['skip'], 422);
-        $original = $input['side'] === 'original' || $pair['already_target'];
-        $text = $original ? $input['source'] : $pair['translated'];
-        $language = $original ? (config('book_audio.languages', [])[(string) $record->c_lang] ?? 'auto') : $row->target_lang;
+        $hint = $input['source_lang'] ?? 'auto';
+        if ($input['original_only'] ?? false) {
+            $text = $input['source'];
+            $original = true;
+            abort_unless($input['side'] === 'original' && hash_equals(
+                $this->originalAudioKey($inst, $record->id, $hint, $text), $input['segment']
+            ), 422);
+        } else {
+            $row = DB::table('book_translations')->where('inst', (string) $inst)
+                ->where('book_id', (string) $record->id)->where('cache_key', $input['segment'])->first();
+            abort_unless($row && hash_equals($row->source_hash, hash('sha256', $input['source'])), 422);
+            $pair = json_decode($row->translation_data, true);
+            abort_unless($this->validSavedTranslation($pair) && !$pair['skip'], 422);
+            $original = $input['side'] === 'original' || $pair['already_target'];
+            $text = $original ? $input['source'] : $pair['translated'];
+        }
+        $catalog = config('book_audio.languages', [])[(string) $record->c_lang] ?? 'auto';
+        $language = $original ? ($catalog === 'auto' ? $hint : $catalog) : $row->target_lang;
         $model = config('book_audio.model');
         $voice = config('book_audio.voice');
         $hash = hash('sha256', $text);

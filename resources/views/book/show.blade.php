@@ -241,8 +241,9 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         const preferredOption = Array.from(langSelect.options).find(o => o.value === currentUiLang);
         if (preferredOption) langSelect.insertBefore(preferredOption, langSelect.options[1]);
         langSelect.title = @json(__('Choose bilingual translation language')) + ' (' + currentUiLang + ')';
-        langSelect.options[0].textContent = @json(__('Language…'));
-        langSelect.options[0].disabled = true;
+        langSelect.options[0].textContent = @json(__('Original only'));
+        langSelect.options[0].value = 'original';
+        langSelect.value = 'original';
         document.getElementById('mbTabLanguage').replaceChildren(langSelect);
 
             
@@ -868,7 +869,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                                     <div class="mb-tabs-bar">
   <div role="tablist" aria-label="Reading view" class="mb-tabs">
     <button type="button" id="mbPdfTab" role="tab" aria-selected="true" aria-controls="mbPdfPanel">PDF</button>
-    <button type="button" id="mbTextTab" role="tab" aria-selected="false" aria-controls="bilingualReaderModal" tabindex="-1">{{ __('Bilingual') }}</button>
+    <button type="button" id="mbTextTab" role="tab" aria-selected="false" aria-controls="bilingualReaderModal" tabindex="-1">{{ __('Bilingual') }} <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span class="sr-only"> + Audio</span></button>
   </div>
   <div id="mbTabLanguage"></div>
   <button type="button" class="mb-tabs-close" data-dismiss="modal" aria-label="{{ __('Close') }}">×</button>
@@ -1595,7 +1596,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 #fullscreenModal .mb-language-note[hidden] {display:none}
 @media(max-width:520px) {
  #fullscreenModal .mb-tabs-bar {padding:4px;gap:4px}
- #fullscreenModal .mb-tabs button {font-size:13px;padding:8px}
+ #fullscreenModal .mb-tabs button {font-size:13px;padding:8px 6px;white-space:nowrap}
  #fullscreenModal .mb-tabs-close {padding:4px 8px}
  #fullscreenModal #bilingualReaderModal .mb-reader-header {padding:6px 10px}
 }
@@ -1633,9 +1634,9 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   </div>
   <div id="bilingualReaderScroll" class="mb-reader-scroll" tabindex="-1">
     <main class="mb-reader-main">
-      <div class="language-head"><span>Original PDF text ↓ </span><span id="bilingualTargetHeading"></span></div>
+      <div class="language-head"><span class="mb-source-name"></span><span id="bilingualTargetHeading"></span></div>
       <div id="bilingualLoadingPlaceholder" class="loading-placeholder" role="status">
-        <span class="spinner" aria-hidden="true"></span><span>Reading PDF and generating bilingual text…</span>
+        <span class="spinner" aria-hidden="true"></span><span>Reading PDF text…</span>
       </div>
       <div id="bilingualReaderContent"></div>
     </main>
@@ -1709,7 +1710,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   const languageSlot = document.getElementById('mbTabLanguage');
   const note = document.createElement('p');
   note.className = 'mb-language-note';
-  note.textContent = @json(__('Choose a language above to start bilingual reading.'));
+  note.textContent = @json(__('Preparing the original text…'));
   readerModal.appendChild(note);
   readerModal.classList.remove('modal','fade');
   readerModal.setAttribute('role','tabpanel');
@@ -1755,12 +1756,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   function chooseView(index) {
     if (!index) { switchView(0); return; }
     if (loadedKey && !failed && isReaderOpen()) { switchView(1); return; }
-    const target = picker()?.value || bilingualTarget;
-    if (!target) {
-      switchView(1);
-      picker()?.focus();
-      return;
-    }
+    const target = picker()?.value || bilingualTarget || 'original';
     const d = $(viewer).data();
     openBilingualReader(Number(d.start),Number(d.end),target);
   }
@@ -1785,13 +1781,13 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
       invalidateSection();
       switchView(0,false);
     }
-    if (picker()) picker().value = bilingualTarget || '';
+    if (picker()) picker().value = bilingualTarget || 'original';
   });
   $(viewer).on('hide.bs.modal.mbTabs',event => {
     if (event.target !== viewer) return;
     invalidateSection();
     bilingualTarget = null;
-    if (picker()) picker().value = '';
+    if (picker()) picker().value = 'original';
     switchView(0,false);
   });
   switchView(0,false);
@@ -1822,7 +1818,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     container.replaceChildren(); // no stale text or CTA from an earlier section
     doc.getElementById('bilingualBookTitle').textContent = config.bookTitle;
     doc.getElementById('bilingualSubtitle').textContent = 'MindBridger · ' + @json(__('Pages')) + ' ' + start + '–' + end;
-    doc.getElementById('bilingualTargetHeading').textContent = targetNames[target] + ' · AI translation';
+    doc.getElementById('bilingualTargetHeading').textContent = target === 'original' ? '' : ' / ' + targetNames[target] + ' · AI translation';
     const loader = doc.getElementById('bilingualLoadingIndicator');
     loader.classList.remove('done', 'failed', 'login-required');
     doc.getElementById('bilingualProgress').textContent = 'Preparing PDF text…';
@@ -1848,17 +1844,17 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   }
 
   function showSignInPrompt(doc, container, previewCompleted=false) {
-    readerStatus(doc, previewCompleted ? 'Free preview complete · Sign in for the full translation'
-                                       : 'Sign in required for the full translation', 'done');
+    readerStatus(doc, previewCompleted ? 'Free preview complete · Sign in for the full section'
+                                       : 'Sign in required for the full section', 'done');
     doc.getElementById('bilingualLoadingIndicator').classList.add('login-required');
     doc.getElementById('bilingualLoadingPlaceholder').hidden = true;
     if (container.querySelector('.signin-card')) return;
     const card = popupElement(doc, 'div', 'signin-card');
     card.appendChild(popupElement(doc, 'p', '',
-      previewCompleted ? 'You have read your free bilingual preview page.'
+      previewCompleted ? 'You have read your free preview page.'
                        : 'Your free preview is already used for this book.'));
     card.appendChild(popupElement(doc, 'p', '',
-      'To see the full translation, please'));
+      'To see the full section, please'));
     const link = popupElement(doc, 'a', 'signin-link', 'Sign in');
     link.href = buildReaderSignInUrl();
     // Navigate in this tab after the reader shows the preview.
@@ -2134,7 +2130,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         throw error;
       }
       if (response.status === 403 && data.sign_in_required) {
-        const error = new Error(data.message || 'To see the full translation, please Sign in.');
+        const error = new Error(data.message || 'To see the full section, please Sign in.');
         error.signInRequired = true;
         throw error;
       }
@@ -2169,6 +2165,24 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     }
   }
 
+  // This request only checks book/preview access and prepares source keys.
+  async function prepareOriginal(batch, page, signal) {
+    const response = await fetch(config.translationUrl, {
+      method:'POST', credentials:'same-origin', signal,
+      headers:{'Content-Type':'application/json',Accept:'application/json','X-CSRF-TOKEN':config.csrf},
+      body:JSON.stringify({action:'prepare_original',target_language:'original',
+        start_page:page,end_page:page,source_lang:config.sourceLang,segments:batch})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.original_only || !Array.isArray(data.audio_keys) ||
+        (config.audioMember && data.audio_keys.length !== batch.length)) {
+      const error = new Error(data.message || 'Unable to prepare original text. Check the reader controller.');
+      error.signInRequired = !!data.sign_in_required || response.status === 401;
+      throw error;
+    }
+    return data.audio_keys;
+  }
+
   function appendRows(doc, container, sourceSegments, translations, target) {
     let displayed = 0;
     sourceSegments.forEach((source, index) => {
@@ -2179,6 +2193,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
       if (!String(targetText).trim()) return;
       const row = popupElement(doc, 'div', 'pair');
       row.dataset.audioKey = translated.audioKey || '';
+      row.dataset.sourceLang = config.sourceLang;
       row.appendChild(popupElement(doc, 'div', 'original', source));
       const translation = popupElement(doc, 'div', 'translation', targetText);
       translation.setAttribute('lang', target);
@@ -2278,6 +2293,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     currentAbortController = new AbortController();
     const signal = currentAbortController.signal;
     const doc = buildModal(target, start, end);
+    sourceReader.display(sourceReader.catalog);
     narration.reset(target);
     const container = doc.getElementById('bilingualReaderContent');
     const placeholder = doc.getElementById('bilingualLoadingPlaceholder');
@@ -2300,6 +2316,11 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         const lines = await extractLines(pdf, pdfPage);
         if (myRun !== activeRun || !isReaderOpen()) return;
         const segments = sentencesFromLines(lines);
+        if (segments.length && config.sourceLang === 'auto') {
+          const detected = await sourceReader.detect(pdf,segments);
+          if (myRun !== activeRun || signal.aborted || !isReaderOpen()) return;
+          sourceReader.display(detected);
+        }
         const pageHeading = popupElement(doc, 'h2', 'page', @json(__('Page')) + ' ' + bookPage);
         container.appendChild(pageHeading);
         // After login, resume at the first unread page when it becomes available.
@@ -2318,6 +2339,24 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         let completedOnPage = 0;
         for (const batch of batchSegments(segments)) {
           if (myRun !== activeRun || !isReaderOpen()) return;
+          if (target === 'original') {
+            const keys = await prepareOriginal(batch, bookPage, signal);
+            if (myRun !== activeRun || signal.aborted || !isReaderOpen()) return;
+            batch.forEach((source,i) => {
+              const row = popupElement(doc,'div','pair');
+              row.dataset.audioKey = keys[i] || '';
+              row.dataset.sourceLang = config.sourceLang;
+              const text = popupElement(doc,'div','original',source);
+              if (config.sourceLang !== 'auto') text.lang = config.sourceLang;
+              text.dir = 'auto';
+              row.appendChild(text);
+              container.appendChild(row);
+            });
+            placeholder.hidden = true;
+            translatedCount += batch.length;
+            narration.render();
+            continue;
+          }
           readerStatus(doc, 'Translating page ' + bookPage + ' · ' + completedOnPage +
             ' of ' + segments.length + ' sentences translated…');
           const translations = await translateBatch(batch, target, bookPage, bookPage,
@@ -2333,6 +2372,12 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         }
       }
       if (myRun === activeRun && isReaderOpen()) {
+        if (target === 'original') {
+          readerStatus(doc, translatedCount ? 'Original · ' + sourceReader.label() +
+            ' · Select a language to translate' : 'No selectable text found. Scanned pages require OCR.', 'done');
+          if (!config.audioMember && translatedCount) showSignInPrompt(doc, container, true);
+          return;
+        }
         if (!config.isAuthenticated) {
           // Show the invitation only AFTER a real bilingual preview appears.
           if (translatedCount > 0) {
@@ -2351,7 +2396,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         return;
       }
       // Show the actionable reason rather than an unexplained generic message.
-      readerStatus(doc, 'Translation stopped: ' + (error.message || 'Unknown error'), 'failed');
+      readerStatus(doc, (target === 'original' ? 'Reading stopped: ' : 'Translation stopped: ') + (error.message || 'Unknown error'), 'failed');
       addNotice(doc, container, 'Completed pages remain available above. Retry this section after resolving the error.', 'notice muted');
       console.error('MindBridger bilingual reader:', error);
     } finally {
@@ -2383,7 +2428,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
     // Validate language against the currently supported selection list.
     const languageLabels = {
-      id:'Indonesian', ko:'Korean', en:'English', ar:'Arabic', bn:'Bengali', zh:'Chinese',
+      original:'Original', id:'Indonesian', ko:'Korean', en:'English', ar:'Arabic', bn:'Bengali', zh:'Chinese',
       fr:'French', de:'German', hi:'Hindi', it:'Italian', ja:'Japanese', jv:'Javanese',
       ms:'Malay', mn:'Mongolian', pa:'Punjabi', pt:'Portuguese', ru:'Russian',
       es:'Spanish', ta:'Tamil', te:'Telugu', tr:'Turkish', ur:'Urdu', vi:'Vietnamese'

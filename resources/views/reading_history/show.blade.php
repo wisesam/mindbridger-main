@@ -359,8 +359,9 @@ a.badge.badge-olive:focus {
         const preferredOption = Array.from(langSelect.options).find(o => o.value === currentUiLang);
         if (preferredOption) langSelect.insertBefore(preferredOption, langSelect.options[1]);
         langSelect.title = @json(__('Choose bilingual translation language')) + ' (' + currentUiLang + ')';
-        langSelect.options[0].textContent = @json(__('Language…'));
-        langSelect.options[0].disabled = true;
+        langSelect.options[0].textContent = @json(__('Original only'));
+        langSelect.options[0].value = 'original';
+        langSelect.value = 'original';
         document.getElementById('mbTabLanguage').replaceChildren(langSelect);
         }
         @if($historyTocMode)
@@ -1124,7 +1125,7 @@ a.badge.badge-olive:focus {
                                     <div class="mb-tabs-bar">
   <div role="tablist" aria-label="Reading view" class="mb-tabs">
     <button type="button" id="mbPdfTab" role="tab" aria-selected="true" aria-controls="mbPdfPanel">PDF</button>
-    <button type="button" id="mbTextTab" role="tab" aria-selected="false" aria-controls="bilingualReaderModal" tabindex="-1">{{ __('Bilingual') }}</button>
+    <button type="button" id="mbTextTab" role="tab" aria-selected="false" aria-controls="bilingualReaderModal" tabindex="-1">{{ __('Bilingual') }} <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span class="sr-only"> + Audio</span></button>
   </div>
   <div id="mbTabLanguage"></div>
   <button type="button" class="mb-tabs-close" data-dismiss="modal" aria-label="{{ __('Close') }}">×</button>
@@ -1709,7 +1710,7 @@ a.badge.badge-olive:focus {
 #fullscreenModal .mb-language-note[hidden] {display:none}
 @media(max-width:520px) {
  #fullscreenModal .mb-tabs-bar {padding:4px;gap:4px}
- #fullscreenModal .mb-tabs button {font-size:13px;padding:8px}
+ #fullscreenModal .mb-tabs button {font-size:13px;padding:8px 6px;white-space:nowrap}
  #fullscreenModal .mb-tabs-close {padding:4px 8px}
  #fullscreenModal #bilingualReaderModal .mb-reader-header {padding:6px 10px}
 }
@@ -1739,8 +1740,8 @@ a.badge.badge-olive:focus {
    </div>
    @endif
   </div>
-  <div class="modal-body"><main><div class="language-head">Original PDF text ↓ <span id="targetHeading"></span></div>
-   <div id="loadingPlaceholder" class="loading-placeholder" role="status"><span class="spinner" aria-hidden="true"></span> Reading PDF and generating bilingual text…</div><div id="readerContent"></div>
+  <div class="modal-body"><main><div class="language-head"><span class="mb-source-name"></span><span id="targetHeading"></span></div>
+   <div id="loadingPlaceholder" class="loading-placeholder" role="status"><span class="spinner" aria-hidden="true"></span> Reading PDF text…</div><div id="readerContent"></div>
   </main></div>
  </div></div>
 </div>
@@ -1786,7 +1787,7 @@ a.badge.badge-olive:focus {
   const languageSlot = document.getElementById('mbTabLanguage');
   const note = document.createElement('p');
   note.className = 'mb-language-note';
-  note.textContent = @json(__('Choose a language above to start bilingual reading.'));
+  note.textContent = @json(__('Preparing the original text…'));
   readerModal.appendChild(note);
   readerModal.classList.remove('modal','fade');
   readerModal.setAttribute('role','tabpanel');
@@ -1832,12 +1833,7 @@ a.badge.badge-olive:focus {
   function chooseView(index) {
     if (!index) { switchView(0); return; }
     if (loadedKey && !failed && isReaderOpen()) { switchView(1); return; }
-    const target = picker()?.value || bilingualTarget;
-    if (!target) {
-      switchView(1);
-      picker()?.focus();
-      return;
-    }
+    const target = picker()?.value || bilingualTarget || 'original';
     const d = $(viewer).data();
     openBilingualReader(Number(d.start),Number(d.end),target);
   }
@@ -1862,13 +1858,13 @@ a.badge.badge-olive:focus {
       invalidateSection();
       switchView(0,false);
     }
-    if (picker()) picker().value = bilingualTarget || '';
+    if (picker()) picker().value = bilingualTarget || 'original';
   });
   $(viewer).on('hide.bs.modal.mbTabs',event => {
     if (event.target !== viewer) return;
     invalidateSection();
     bilingualTarget = null;
-    if (picker()) picker().value = '';
+    if (picker()) picker().value = 'original';
     switchView(0,false);
   });
   switchView(0,false);
@@ -1898,7 +1894,7 @@ a.badge.badge-olive:focus {
     doc.getElementById('readerContent').replaceChildren();
     doc.getElementById('bookTitle').textContent = config.bookTitle;
     doc.getElementById('subtitle').textContent = 'MindBridger · ' + @json(__('Pages')) + ' ' + start + '–' + end;
-    doc.getElementById('targetHeading').textContent = targetNames[target] + ' · AI translation';
+    doc.getElementById('targetHeading').textContent = target === 'original' ? '' : ' / ' + targetNames[target] + ' · AI translation';
     doc.getElementById('loadingPlaceholder').hidden = false;
     readerStatus(doc, 'Preparing PDF text…');
     readerModal.querySelector('.modal-body').scrollTop = 0;
@@ -2133,6 +2129,24 @@ a.badge.badge-olive:focus {
     return data.translations.map((item, i) => ({...item, audioKey:(data.audio_keys || [])[i] || ''}));
   }
 
+  // This request only checks book/preview access and prepares source keys.
+  async function prepareOriginal(batch, page, signal) {
+    const response = await fetch(config.translationUrl, {
+      method:'POST', credentials:'same-origin', signal,
+      headers:{'Content-Type':'application/json',Accept:'application/json','X-CSRF-TOKEN':config.csrf},
+      body:JSON.stringify({action:'prepare_original',target_language:'original',
+        start_page:page,end_page:page,source_lang:config.sourceLang,segments:batch})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.original_only || !Array.isArray(data.audio_keys) ||
+        (config.audioMember && data.audio_keys.length !== batch.length)) {
+      const error = new Error(data.message || 'Unable to prepare original text. Check the reader controller.');
+      error.signInRequired = !!data.sign_in_required || response.status === 401;
+      throw error;
+    }
+    return data.audio_keys;
+  }
+
   function appendRows(doc, container, sourceSegments, translations, target) {
     let displayed = 0;
     sourceSegments.forEach((source, index) => {
@@ -2143,6 +2157,7 @@ a.badge.badge-olive:focus {
       if (!String(targetText).trim()) return;
       const row = popupElement(doc, 'div', 'pair');
       row.dataset.audioKey = translated.audioKey || '';
+      row.dataset.sourceLang = config.sourceLang;
       row.appendChild(popupElement(doc, 'div', 'original', source));
       const translation = popupElement(doc, 'div', 'translation', targetText);
       translation.setAttribute('lang', target);
@@ -2234,6 +2249,7 @@ a.badge.badge-olive:focus {
     controller = new AbortController();
     const signal = controller.signal;
     const doc = buildModal(target, start, end);
+    sourceReader.display(sourceReader.catalog);
     narration.reset(target);
     const container = doc.getElementById('readerContent');
     const placeholder = doc.getElementById('loadingPlaceholder');
@@ -2254,6 +2270,11 @@ a.badge.badge-olive:focus {
         const lines = await extractLines(pdf, pdfPage);
         if (myRun !== activeRun || signal.aborted) return;
         const segments = sentencesFromLines(lines);
+        if (segments.length && config.sourceLang === 'auto') {
+          const detected = await sourceReader.detect(pdf,segments);
+          if (myRun !== activeRun || signal.aborted || !isReaderOpen()) return;
+          sourceReader.display(detected);
+        }
         container.appendChild(popupElement(doc, 'h2', 'page', @json(__('Page')) + ' ' + bookPage));
         if (!segments.length) {
           addNotice(doc, container, 'No selectable text found on this page (scanned PDFs require OCR).');
@@ -2262,6 +2283,24 @@ a.badge.badge-olive:focus {
         let completedOnPage = 0;
         for (const batch of batchSegments(segments)) {
           if (myRun !== activeRun || !isReaderOpen()) return;
+          if (target === 'original') {
+            const keys = await prepareOriginal(batch, bookPage, signal);
+            if (myRun !== activeRun || signal.aborted || !isReaderOpen()) return;
+            batch.forEach((source,i) => {
+              const row = popupElement(doc,'div','pair');
+              row.dataset.audioKey = keys[i] || '';
+              row.dataset.sourceLang = config.sourceLang;
+              const text = popupElement(doc,'div','original',source);
+              if (config.sourceLang !== 'auto') text.lang = config.sourceLang;
+              text.dir = 'auto';
+              row.appendChild(text);
+              container.appendChild(row);
+            });
+            placeholder.hidden = true;
+            translatedCount += batch.length;
+            narration.render();
+            continue;
+          }
           readerStatus(doc, 'Translating page ' + bookPage + ' · ' + completedOnPage +
             ' of ' + segments.length + ' sentences translated…');
           const translations = await translateBatch(batch, target, bookPage, bookPage, signal);
@@ -2276,6 +2315,11 @@ a.badge.badge-olive:focus {
         }
       }
       if (myRun === activeRun && isReaderOpen()) {
+        if (target === 'original') {
+          readerStatus(doc, translatedCount ? 'Original · ' + sourceReader.label() +
+            ' · Select a language to translate' : 'No selectable text found. Scanned pages require OCR.', 'done');
+          return;
+        }
         readerStatus(doc, 'Completed · ' + translatedCount + ' bilingual sentences · ' + skippedCount + ' skipped OCR fragments · AI translation (review for accuracy)', 'done');
       }
     } catch (error) {

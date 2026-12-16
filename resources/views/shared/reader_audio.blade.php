@@ -1,3 +1,75 @@
+// Resolve the original before enabling Play. No external language service.
+const sourceReader = (() => {
+  const known = {
+    en:'English', ko:'Korean', id:'Indonesian', ar:'Arabic', bn:'Bengali',
+    zh:'Chinese', fr:'French', de:'German', hi:'Hindi', it:'Italian', ja:'Japanese',
+    jv:'Javanese', ms:'Malay', mn:'Mongolian', pa:'Punjabi', pt:'Portuguese',
+    ru:'Russian', es:'Spanish', ta:'Tamil', te:'Telugu', tr:'Turkish', ur:'Urdu', vi:'Vietnamese'
+  };
+  const code = raw => {
+    const key = String(raw || '').trim().toLowerCase().split(/[-_]/)[0];
+    return Object.hasOwnProperty.call(known,key) ? key : 'auto';
+  };
+  const catalog = code(config.sourceLang);
+  const metadata = new WeakMap();
+  function guess(sample) {
+    const text = sample.normalize('NFC').toLowerCase();
+    const scripts = [
+      ['ko',/[가-힣]/gu],['ja',/[ぁ-ヿ]/gu],['bn',/[\u0980-\u09ff]/gu],
+      ['ta',/[\u0b80-\u0bff]/gu],['te',/[\u0c00-\u0c7f]/gu],['pa',/[\u0a00-\u0a7f]/gu],
+      ['hi',/[\u0900-\u097f]/gu],['mn',/[\u1820-\u18aa]/gu]
+    ];
+    for (const [lang,re] of scripts) if ((text.match(re)||[]).length >= 2) return lang;
+    if (/[一-鿿]{2}/u.test(text)) return 'zh';
+    if (/[а-яёөү]{2}/u.test(text)) return /[өү]|\s(байна|болон|бид|хүн)\s/u.test(text) ? 'mn' : 'ru';
+    if (/[\u0600-\u06ff]{2}/u.test(text)) return /[ٹڈڑںھۓے]/u.test(text) ? 'ur' : 'ar';
+    const words = new Set(text.match(/\p{L}+/gu) || []);
+    const clues = {
+      en:'the and that this with from for once upon there was were have had his her just like me you of is are to in',
+      id:'yang dan untuk adalah dengan dari dalam ini itu tidak saya mereka sebuah ada di ke anak pada akan kita sebagai juga dia',
+      es:'el los las una que para con del por como está pero más',
+      fr:'le les une des dans pour avec est pas vous sur aux',
+      de:'der die das und ein eine nicht mit ist sich von den',
+      it:'il gli della che una con per sono era alla nella',
+      pt:'os uma não com para por são dos das mais você',
+      vi:'của và là một những trong người không có được này',
+      tr:'bir ve bu için ile olan değil gibi çok daha'
+    };
+    const scores = Object.entries(clues).map(([lang,hints]) =>
+      [lang,hints.split(' ').filter(w => words.has(w)).length]).sort((a,b)=>b[1]-a[1]);
+    return scores[0][1] >= 2 && scores[0][1] > scores[1][1] ? scores[0][0] : 'auto';
+  }
+  async function detect(pdf,segments) {
+    if (catalog !== 'auto') return catalog;
+    if (!metadata.has(pdf)) {
+      metadata.set(pdf,(async () => {
+        try {
+          const m = await pdf.getMetadata();
+          return code(m.info?.Language || m.info?.Lang || m.metadata?.get('dc:language'));
+        } catch (_) { return 'auto'; }
+      })());
+    }
+    const tag = await metadata.get(pdf);
+    return tag === 'auto' ? guess(segments.join(' ').slice(0,5000)) : tag;
+  }
+  function label() {
+    return known[config.sourceLang] || 'Auto';
+  }
+  function display(lang) {
+    config.sourceLang = lang;
+    const heading = document.querySelector('#bilingualReaderModal .language-head');
+    if (heading) {
+      let title = heading.querySelector('.mb-source-name');
+      if (!title) {
+        title = document.createElement('span');
+        title.className = 'mb-source-name';
+        heading.prepend(title);
+      }
+      title.textContent = 'Original · ' + label() + ' ';
+    }
+  }
+  return {detect,label,display,catalog};
+})();
 const narration = (() => {
   const root = document.getElementById('bilingualReaderModal');
   const noop = () => {};
@@ -35,7 +107,10 @@ const narration = (() => {
       const active = current && current.side === i;
       const action = active ? (current.paused ? 'Resume' : 'Pause') : 'Play';
       button.textContent = (action === 'Pause' ? 'Ⅱ ' : '▶ ') + action + ' · ' + labels[i];
-      button.disabled = !list.length;
+      if (i === 0) button.textContent += ' · ' + sourceReader.label();
+      button.hidden = i === 1 && targetLang === 'original';
+      button.style.display = button.hidden ? 'none' : '';
+      button.disabled = button.hidden || !list.length;
       button.setAttribute('aria-pressed', String(!!active && !current.paused));
     });
     list.forEach(row => sides.forEach((name,i) => {
@@ -98,6 +173,7 @@ const narration = (() => {
           method:'POST', credentials:'same-origin', signal,
           headers:{'Content-Type':'application/json', Accept:'application/json','X-CSRF-TOKEN':config.csrf},
           body:JSON.stringify({action:'read_audio',side:sides[run.side],segment:row.dataset.audioKey,
+            source_lang:row.dataset.sourceLang || 'auto',original_only:targetLang === 'original',
             source:cell(row,0).textContent})
         });
         if (r.status === 409) {
@@ -186,7 +262,7 @@ const narration = (() => {
       }
       run.local = true;
     }
-    device(run,el.textContent,side ? targetLang : config.sourceLang,done);
+    device(run,el.textContent,side ? targetLang : (row.dataset.sourceLang || config.sourceLang),done);
   }
   function pause() {
     const old = current;
@@ -198,6 +274,7 @@ const narration = (() => {
     render();
   }
   function play(side,index) {
+    if (side === 1 && targetLang === 'original') return;
     const clicked = index !== undefined;
     if (marking()) mode(false);
     const same = current?.side === side && (!clicked || (positions[side] === index && (current.paused || marked)));
