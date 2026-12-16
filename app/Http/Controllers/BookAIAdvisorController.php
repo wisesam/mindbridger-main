@@ -838,7 +838,29 @@ class BookAIAdvisorController extends Controller
     public function translateSection(Request $request, $book)
     {
         if ($request->input('action') === 'read_audio') {
-            return $this->readBookAudio($request, $book);
+            $trace = (string) \Illuminate\Support\Str::uuid();
+            $request->attributes->set('mb_audio_trace', $trace);
+            \Illuminate\Support\Facades\Log::info('MB audio request', [
+                'trace' => $trace, 'book' => $book,
+                'process_helper_exists' => method_exists(\App\Support\BookAudioAvailability::class, 'process'),
+            ]);
+            try {
+                $response = $this->readBookAudio($request, $book);
+                \Illuminate\Support\Facades\Log::info('MB audio response', [
+                    'trace' => $trace, 'status' => $response->getStatusCode(),
+                ]);
+                $response->headers->set('X-MB-Audio-Trace', $trace);
+                return $response;
+            } catch (\Throwable $e) {
+                $status = $e instanceof \Illuminate\Validation\ValidationException ? 422
+                    : ($e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface ? $e->getStatusCode() : 500);
+                \Illuminate\Support\Facades\Log::warning('MB audio request failed', [
+                    'trace' => $trace, 'status' => $status,
+                    'exception' => get_class($e), 'file' => basename($e->getFile()), 'line' => $e->getLine(),
+                    'missing_process_helper' => !method_exists(\App\Support\BookAudioAvailability::class, 'process'),
+                ]);
+                throw $e;
+            }
         }
         $languageNames = [
             'id' => 'Indonesian',
@@ -1245,7 +1267,7 @@ PROMPT,
             'segment' => 'required|string|size:64',
             'side' => 'required|in:original,translation',
             'source' => 'required|string|max:1100',
-            'source_lang' => 'sometimes|regex:/^(?:auto|[a-z]{2})$/D',
+            'source_lang' => ['sometimes', 'regex:/^(?:auto|[a-z]{2})$/D'],
             'playback_lang' => 'sometimes|string|in:auto,en,ko,id,ar,bn,zh,fr,de,hi,it,ja,jv,ms,mn,pa,pt,ru,es,ta,te,tr,ur,vi',
             'original_only' => 'sometimes|boolean',
         ]);
@@ -1304,6 +1326,7 @@ PROMPT,
             $path = $findFile();
             if (!$path) {
                 if (!\App\Support\BookAudioAvailability::ready()) {
+                    \Illuminate\Support\Facades\Log::warning('MB audio readiness failed', ['trace' => $request->attributes->get('mb_audio_trace')]);
                     return response()->json(['message' => 'Device voice only'], 503);
                 }
                 $allowed = Cache::lock('book-audio-budget', 5)->block(2, function () {
@@ -1328,8 +1351,31 @@ PROMPT,
                 $job->setTimeout(55);
                 $job->setInput(json_encode(compact('model', 'voice', 'text', 'language') +
                     ['key' => config('book_audio.key')], JSON_THROW_ON_ERROR));
-                $job->run();
+                $trace = $request->attributes->get('mb_audio_trace');
+                $safeStderr = static function (string $value) use ($text): string {
+                    foreach ([(string) config('book_audio.key'), $text] as $secret) {
+                        if ($secret !== '') $value = str_replace($secret, '[redacted]', $value);
+                    }
+                    $value = preg_replace('/sk-[A-Za-z0-9_-]+/', '[redacted]', $value);
+                    return mb_substr(mb_convert_encoding($value, 'UTF-8', 'UTF-8'), -6000);
+                };
+                \Illuminate\Support\Facades\Log::info('MB audio Python start', [
+                    'trace' => $trace, 'language' => $language, 'model' => $model, 'voice' => $voice,
+                ]);
+                try {
+                    $job->run();
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('MB audio Python exception', [
+                        'trace' => $trace, 'exception' => get_class($e),
+                        'stderr' => $safeStderr($job->getErrorOutput()),
+                    ]);
+                    throw $e;
+                }
                 $bytes = $job->getOutput();
+                \Illuminate\Support\Facades\Log::info('MB audio Python result', [
+                    'trace' => $trace, 'exit_code' => $job->getExitCode(), 'bytes' => strlen($bytes),
+                    'stderr' => $safeStderr($job->getErrorOutput()),
+                ]);
                 $mp3 = substr($bytes, 0, 3) === 'ID3';
                 $wav = substr($bytes, 0, 4) === 'RIFF' && substr($bytes, 8, 4) === 'WAVE';
                 if (!$job->isSuccessful() || strlen($bytes) <= 100 || (!$mp3 && !$wav)) {

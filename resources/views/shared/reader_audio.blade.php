@@ -239,6 +239,7 @@ const narration = (() => {
             playback_lang:language(run,row),
             source:cell(row,0).textContent})
         });
+        console.info('[MB audio] HTTP', r.status, 'language', language(run,row), 'trace', r.headers.get('X-MB-Audio-Trace'));
         if (r.status === 409) {
           await new Promise(resolve => setTimeout(resolve, 1000));
           continue;
@@ -248,7 +249,7 @@ const narration = (() => {
         const buffer = await context.decodeAudioData(await r.arrayBuffer());
         return {buffer};
       }
-    } catch (_) { return {error:'Network or audio decoding failure'}; }
+    } catch (error) { if (!signal.aborted) console.warn('[MB audio] network/decode', error.name); return {error:'Network or audio decoding failure'}; }
     return {error:'Audio preparation timed out'};
   }
   const voiceTag = v => String(v.lang || '').toLowerCase().replace(/_/g,'-').replace(/^in(-|$)/,'id$1');
@@ -347,6 +348,7 @@ const narration = (() => {
     const lang = language(run,row);
     const allowed = canRequestAI(row);
     const aiFirst = preferAI && allowed;
+    console.info('[MB audio] selection', {language:lang, aiPreferred:preferAI, aiAllowed:allowed, audioMember:!!config.audioMember, context:context?.state || 'unavailable'});
     if (!run.buffer && !aiFirst) {
       status.textContent = 'Checking device voice…';
       if (await device(run,el.textContent,lang,done)) return;
