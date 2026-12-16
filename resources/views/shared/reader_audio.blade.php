@@ -76,7 +76,7 @@ const sourceReader = (() => {
   function original(row) {
     if (!row) return config.sourceLang;
     const text = row.querySelector('.original').textContent;
-    const hint = row.dataset.sourceLang || config.sourceLang;
+    const hint = code(row.dataset.sourceLang || config.sourceLang);
     if (detectedRows.get(row)?.text !== text) detectedRows.set(row,{text,lang:guess(text)});
     const {lang} = detectedRows.get(row);
     if ((lang === 'zh' && hint === 'ja' && !/[ぁ-ヿ]/u.test(text)) ||
@@ -112,6 +112,27 @@ const narration = (() => {
   let context, current, marked, loading, targetLang, labels, positions = [0,0];
   const highlights = new Set();
   const language = (run,row) => run.side ? run.target : sourceReader.original(row);
+  // Server-issued keys are available to authenticated readers. The server
+  // remains authoritative for access, cached audio, readiness and quota.
+  const canRequestAI = row => /^[a-f0-9]{64}$/i.test(row?.dataset.audioKey || '') && !!config.translationUrl;
+  const failedVoices = new Set();
+  const voiceId = v => v.voiceURI || v.name + ':' + v.lang;
+  const aiToggle = document.createElement('button');
+  aiToggle.type = 'button';
+  aiToggle.className = 'btn btn-sm btn-outline-secondary';
+  aiToggle.textContent = 'Auto voice';
+  aiToggle.setAttribute('aria-pressed','false');
+  aiToggle.title = 'Switch between device-first automatic playback and AI voice';
+  status.before(aiToggle);
+  let preferAI = false;
+  aiToggle.addEventListener('click', () => {
+    if (current && !current.paused) pause();
+    preferAI = !preferAI;
+    if (current?.paused) { current.buffer = null; current.offset = 0; }
+    aiToggle.textContent = preferAI ? 'AI voice' : 'Auto voice';
+    aiToggle.setAttribute('aria-pressed', String(preferAI));
+    status.textContent = preferAI ? 'AI voice preferred when available.' : 'Device voice first, AI fallback.';
+  });
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'btn btn-sm btn-outline-secondary';
@@ -222,13 +243,13 @@ const narration = (() => {
           await new Promise(resolve => setTimeout(resolve, 1000));
           continue;
         }
-        if (r.redirected || [401,403,404,419].includes(r.status)) return {denied:true};
-        if (!r.ok || !r.headers.get('content-type')?.startsWith('audio/')) return {};
+        if (r.redirected || [401,403,404,419].includes(r.status)) return {denied:true, status:r.status};
+        if (!r.ok || !r.headers.get('content-type')?.startsWith('audio/')) return {status:r.status};
         const buffer = await context.decodeAudioData(await r.arrayBuffer());
         return {buffer};
       }
-    } catch (_) { /* Report AI failure only for the current block. */ }
-    return {};
+    } catch (_) { return {error:'Network or audio decoding failure'}; }
+    return {error:'Audio preparation timed out'};
   }
   const voiceTag = v => String(v.lang || '').toLowerCase().replace(/_/g,'-').replace(/^in(-|$)/,'id$1');
   async function findVoice(run,lang) {
@@ -237,10 +258,10 @@ const narration = (() => {
     if (!synth || !window.SpeechSynthesisUtterance || !locale) return null;
     for (let retry=0; retry<=10; retry++) {
       if (current !== run || run.paused) return null;
-      const matches = synth.getVoices().filter(v => voiceTag(v).split('-')[0] === lang);
+      const matches = synth.getVoices().filter(v => voiceTag(v).split('-')[0] === lang && !failedVoices.has(voiceId(v)));
       if (matches.length) return matches.find(v=>v.localService && voiceTag(v) === locale.toLowerCase()) ||
         matches.find(v=>v.localService) || matches.find(v=>voiceTag(v) === locale.toLowerCase()) || matches[0];
-      if (retry<10 && !synth.getVoices().length) await new Promise(resolve=>setTimeout(resolve,80));
+      if (retry<10 && !synth.getVoices().length) await new Promise(resolve=>setTimeout(resolve,100));
       else break;
     }
     return null;
@@ -249,32 +270,52 @@ const narration = (() => {
     let voice;
     try { voice = await findVoice(run,lang); } catch (_) { return false; }
     if (!voice || current !== run || run.paused) return false;
-    return new Promise(resolve => {
-      let settled = false;
-      const utterance = new SpeechSynthesisUtterance(text);
-      const finish = ok => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(run.speechTimer);
-        run.abort.signal.removeEventListener('abort', cancel);
-        utterance.onend = utterance.onerror = utterance.onstart = null;
-        if (run.speech === utterance) run.speech = null;
-        resolve(ok);
-      };
-      const cancel = () => { finish(false); window.speechSynthesis.cancel(); };
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-      run.speech = utterance;
-      run.abort.signal.addEventListener('abort',cancel,{once:true});
-      utterance.onstart = () => { clearTimeout(run.speechTimer); };
-      utterance.onend = () => { finish(true); done(); };
-      utterance.onerror = () => finish(false);
-      status.textContent = 'Device voice · ' + voice.lang;
-      // Some Android engines silently fail to start an unavailable voice.
-      run.speechTimer = setTimeout(cancel,5000);
-      try { window.speechSynthesis.speak(utterance); }
-      catch (_) { finish(false); }
-    });
+    try {
+      return await new Promise(resolve => {
+        let settled = false, started = false;
+        const synth = window.speechSynthesis;
+        const utterance = new SpeechSynthesisUtterance(text);
+        const finish = (ok, failed = false) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(run.speechTimer);
+          run.abort.signal.removeEventListener('abort', cancel);
+          utterance.onend = utterance.onerror = utterance.onstart = null;
+          if (run.speech === utterance) run.speech = null;
+          if (failed) failedVoices.add(voiceId(voice));
+          resolve(ok);
+        };
+        const cancel = () => { finish(false); try { synth.cancel(); } catch (_) {} };
+        const fail = () => { finish(false,true); try { synth.cancel(); } catch (_) {} };
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+        run.speech = utterance;
+        run.abort.signal.addEventListener('abort',cancel,{once:true});
+        utterance.onstart = () => {
+          started = true;
+          clearTimeout(run.speechTimer);
+          // A broken engine may start but never deliver an end event.
+          run.speechTimer = setTimeout(fail, Math.max(30000, text.length * 250));
+        };
+        utterance.onend = () => {
+          if (!started) { fail(); return; }
+          finish(true); done();
+        };
+        utterance.onerror = fail;
+        status.textContent = 'Device voice · ' + voice.lang;
+        run.speechTimer = setTimeout(fail,5000);
+        try { synth.speak(utterance); } catch (_) { fail(); }
+      });
+    } catch (_) { return false; }
+  }
+  function aiFailure(result,lang) {
+    const prefix = 'AI narration · ' + sourceReader.label(lang) + ': ';
+    if (result.denied) return prefix + 'Sign in or reopen the book to check access.';
+    const messages = {422:'Reading block or language rejected. Reopen this section.',
+      429:'Audio usage limit reached.', 503:'Server audio unavailable. Check audio diagnostics.',
+      500:'Server audio generation failed. Check Laravel log.', 502:'Audio provider unavailable.'};
+    return prefix + (messages[result.status] || result.error ||
+      (result.status ? 'HTTP ' + result.status + ' — audio not returned.' : 'Playback failed. Please retry.'));
   }
   async function next(run) {
     if (current !== run || run.paused) return;
@@ -283,7 +324,7 @@ const narration = (() => {
     if (!row) {
       if (loading) {
         status.textContent = 'Waiting for more text…';
-        run.timer = setTimeout(() => next(run),250);
+        run.timer = setTimeout(() => advance(run),250);
       } else {
         positions[side] = 0;
         stop('Finished · ' + labels[side]);
@@ -301,39 +342,50 @@ const narration = (() => {
       run.offset = 0;
       positions[side]++;
       select(null);
-      run.timer = setTimeout(() => next(run), 250);
+      run.timer = setTimeout(() => advance(run), 250);
     };
     const lang = language(run,row);
-    // Resume an already decoded AI block without replaying it via device TTS.
-    if (!run.buffer) {
+    const allowed = canRequestAI(row);
+    const aiFirst = preferAI && allowed;
+    if (!run.buffer && !aiFirst) {
       status.textContent = 'Checking device voice…';
       if (await device(run,el.textContent,lang,done)) return;
       if (current !== run || run.paused) return;
     }
-    if (!config.audioMember) return stop('No usable device voice · ' + sourceReader.label(lang) + '. AI narration is not available for this session.');
-    if (!context) return stop('AI audio unavailable in this browser.');
-    status.textContent = 'Device voice unavailable · Preparing AI narration…';
-    const result = run.buffer ? {buffer:run.buffer} : await load(run,row);
-    if (current !== run || run.paused) return;
-    if (result.denied) return stop('Please reopen the book and check your access.');
-    if (result.buffer) {
-      try {
-        await context.resume();
-        if (current !== run || run.paused) return;
-        const node = context.createBufferSource();
-        run.buffer = node.buffer = result.buffer;
-        node.connect(context.destination);
-        node.onended = done;
-        run.started = context.currentTime;
-        node.start(0,run.offset);
-        run.node = node;
-        status.textContent = 'AI-generated voice · ' + sourceReader.label(lang);
-        return;
-      } catch (_) { run.buffer = null; }
+    if (!allowed) return stop('No usable device voice · ' + sourceReader.label(lang) + '. Sign in or reopen the section for AI narration.');
+    let result = {error:'Web Audio unavailable in this browser'};
+    if (context) {
+      status.textContent = 'Preparing AI narration · ' + sourceReader.label(lang) + '…';
+      result = run.buffer ? {buffer:run.buffer} : await load(run,row);
+      if (current !== run || run.paused) return;
+      if (result.buffer) {
+        try {
+          await context.resume();
+          if (current !== run || run.paused) return;
+          if (context.state !== 'running') throw new Error('Audio context suspended');
+          const node = context.createBufferSource();
+          run.buffer = node.buffer = result.buffer;
+          node.connect(context.destination);
+          node.onended = done;
+          run.started = context.currentTime;
+          node.start(0,run.offset);
+          run.node = node;
+          status.textContent = 'AI-generated voice · ' + sourceReader.label(lang);
+          return;
+        } catch (_) { run.buffer = null; run.offset = 0; result = {error:'Browser could not start AI audio. Tap Play to retry.'}; }
+      }
     }
-    stop('AI narration unavailable · ' + sourceReader.label(lang) + '. Please retry.');
+    // Explicit AI preference is not a dead end if a device voice works.
+    if (aiFirst && !run.buffer) {
+      if (await device(run,el.textContent,lang,done)) return;
+      if (current !== run || run.paused) return;
+    }
+    stop(aiFailure(result,lang));
   }
 
+  function advance(run) {
+    next(run).catch(() => { if (current === run) stop('Audio playback failed. Please retry.'); });
+  }
   function pause() {
     const old = current;
     const offset = old.node ? old.offset + context.currentTime - old.started : 0;
@@ -356,12 +408,12 @@ const narration = (() => {
       buffer:saved?.buffer,offset:saved?.offset || 0};
     render();
     try {
-      if (config.audioMember) {
+      if (Array.from(rows()).some(canRequestAI)) {
         context = context || new (window.AudioContext || window.webkitAudioContext)();
         context.resume().catch(() => {});
       }
     } catch (_) { /* Device TTS remains available. */ }
-    next(run);
+    advance(run);
   }
   buttons.forEach((button,side) => button.addEventListener('click',() => play(side)));
   function activate(event) {
