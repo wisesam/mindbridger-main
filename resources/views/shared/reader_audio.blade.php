@@ -93,6 +93,11 @@ const narration = (() => {
   function paint(el) {
     if (!el) return;
     el.classList.toggle('mb-speaking', el === marked || highlights.has(el));
+    // Restore the existing yellow marker or normal text when playback moves on.
+    const playing = el === marked;
+    el.style.backgroundColor = playing ? '#6b713b' : '';
+    el.style.color = playing ? '#ffffff' : '';
+    el.style.boxShadow = playing ? '0 0 0 3px #6b713b' : '';
     el.setAttribute('aria-pressed', String(marking() ? highlights.has(el) : el === marked));
   }
   function select(el) {
