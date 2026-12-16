@@ -1333,7 +1333,7 @@ PROMPT,
                     $daily = 'book-audio-day:' . now()->toDateString();
                     $user = 'book-audio-user:' . Auth::id();
                     if (config('book_audio.daily') < 1 || RateLimiter::tooManyAttempts($daily, config('book_audio.daily')) ||
-                        RateLimiter::tooManyAttempts($user, 40)) return false;
+                        RateLimiter::tooManyAttempts($user, 200)) return false;
                     RateLimiter::hit($daily, 86400);
                     RateLimiter::hit($user, 60);
                     return true;
