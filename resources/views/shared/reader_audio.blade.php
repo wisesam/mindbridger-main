@@ -163,7 +163,7 @@ const narration = (() => {
       el.title = marking() ? 'Toggle yellow highlight' : 'Play or pause from here · ' + labels[i];
       paint(el);
     }));
-    if (current?.node && !current.paused) preload(current);
+    // No speculative AI requests: only request audio for the current block.
   }
 
   function stop(message = '') {
@@ -171,6 +171,7 @@ const narration = (() => {
     current = null;
     if (run) {
       clearTimeout(run.timer);
+      clearTimeout(run.speechTimer);
       run.abort.abort();
       if (run.node) { run.node.onended = null; run.node.stop(); }
       if (run.speech) window.speechSynthesis.cancel();
@@ -226,42 +227,54 @@ const narration = (() => {
         const buffer = await context.decodeAudioData(await r.arrayBuffer());
         return {buffer};
       }
-    } catch (_) { /* Device fallback only when this row becomes current. */ }
+    } catch (_) { /* Report AI failure only for the current block. */ }
     return {};
   }
-  function preload(run) {
-    if (run !== current || run.local || run.paused || run.ahead) return;
-    const row = rows()[positions[run.side]+1];
-    if (row) run.ahead = {row, promise:load(run,row)};
-  }
-  async function device(run, text, lang, done) {
-    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-      stop('Audio unavailable on this device. Please retry later.');
-      return;
-    }
-    const locale = sourceReader.locales[lang];
-    if (!locale) return stop('Language unclear. Retry AI narration for this block.');
+  const voiceTag = v => String(v.lang || '').toLowerCase().replace(/_/g,'-').replace(/^in(-|$)/,'id$1');
+  async function findVoice(run,lang) {
     const synth = window.speechSynthesis;
-    const tag = voice => voice.lang.toLowerCase().replaceAll('_','-').replace(/^in(-|$)/,'id$1');
-    let voices = synth.getVoices();
-    for (let retry=0; !voices.length && retry<10; retry++) {
-      await new Promise(resolve=>setTimeout(resolve,80));
-      if (current !== run) return;
-      voices = synth.getVoices();
+    const locale = sourceReader.locales[lang];
+    if (!synth || !window.SpeechSynthesisUtterance || !locale) return null;
+    for (let retry=0; retry<=10; retry++) {
+      if (current !== run || run.paused) return null;
+      const matches = synth.getVoices().filter(v => voiceTag(v).split('-')[0] === lang);
+      if (matches.length) return matches.find(v=>v.localService && voiceTag(v) === locale.toLowerCase()) ||
+        matches.find(v=>v.localService) || matches.find(v=>voiceTag(v) === locale.toLowerCase()) || matches[0];
+      if (retry<10 && !synth.getVoices().length) await new Promise(resolve=>setTimeout(resolve,80));
+      else break;
     }
-    const voice = voices.find(v=>tag(v) === locale.toLowerCase()) ||
-                  voices.find(v=>tag(v).split('-')[0] === lang);
-    if (!voice) return stop('No ' + sourceReader.label(lang) + ' device voice available. Install one or retry AI audio.');
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-    run.speech = utterance;
-    utterance.onend = done;
-    utterance.onerror = () => {
-      if (current === run) stop('Device voice unavailable. Check installed voices.');
-    };
-    status.textContent = 'Device voice · ' + voice.lang;
-    window.speechSynthesis.speak(utterance);
+    return null;
+  }
+  async function device(run,text,lang,done) {
+    let voice;
+    try { voice = await findVoice(run,lang); } catch (_) { return false; }
+    if (!voice || current !== run || run.paused) return false;
+    return new Promise(resolve => {
+      let settled = false;
+      const utterance = new SpeechSynthesisUtterance(text);
+      const finish = ok => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(run.speechTimer);
+        run.abort.signal.removeEventListener('abort', cancel);
+        utterance.onend = utterance.onerror = utterance.onstart = null;
+        if (run.speech === utterance) run.speech = null;
+        resolve(ok);
+      };
+      const cancel = () => { finish(false); window.speechSynthesis.cancel(); };
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+      run.speech = utterance;
+      run.abort.signal.addEventListener('abort',cancel,{once:true});
+      utterance.onstart = () => { clearTimeout(run.speechTimer); };
+      utterance.onend = () => { finish(true); done(); };
+      utterance.onerror = () => finish(false);
+      status.textContent = 'Device voice · ' + voice.lang;
+      // Some Android engines silently fail to start an unavailable voice.
+      run.speechTimer = setTimeout(cancel,5000);
+      try { window.speechSynthesis.speak(utterance); }
+      catch (_) { finish(false); }
+    });
   }
   async function next(run) {
     if (current !== run || run.paused) return;
@@ -290,32 +303,37 @@ const narration = (() => {
       select(null);
       run.timer = setTimeout(() => next(run), 250);
     };
-    if (!run.local) {
-      status.textContent = 'Preparing AI narration…';
-      const pending = run.ahead;
-      run.ahead = null;
-      const result = run.buffer ? {buffer:run.buffer} :
-        await (pending?.row === row ? pending.promise : load(run,row));
+    const lang = language(run,row);
+    // Resume an already decoded AI block without replaying it via device TTS.
+    if (!run.buffer) {
+      status.textContent = 'Checking device voice…';
+      if (await device(run,el.textContent,lang,done)) return;
       if (current !== run || run.paused) return;
-      if (result.denied) return stop('Please reopen the book and check your access.');
-      if (result.buffer) {
-        try {
-          const node = context.createBufferSource();
-          run.buffer = node.buffer = result.buffer;
-          node.connect(context.destination);
-          node.onended = done;
-          run.started = context.currentTime;
-          node.start(0,run.offset);
-          run.node = node;
-          status.textContent = 'AI-generated voice · ' + sourceReader.label(language(run,row));
-          preload(run);
-          return;
-        } catch (_) { run.buffer = null; }
-      }
-      run.local = true;
     }
-    device(run,el.textContent,language(run,row),done);
+    if (!config.audioMember) return stop('No usable device voice · ' + sourceReader.label(lang) + '. AI narration is not available for this session.');
+    if (!context) return stop('AI audio unavailable in this browser.');
+    status.textContent = 'Device voice unavailable · Preparing AI narration…';
+    const result = run.buffer ? {buffer:run.buffer} : await load(run,row);
+    if (current !== run || run.paused) return;
+    if (result.denied) return stop('Please reopen the book and check your access.');
+    if (result.buffer) {
+      try {
+        await context.resume();
+        if (current !== run || run.paused) return;
+        const node = context.createBufferSource();
+        run.buffer = node.buffer = result.buffer;
+        node.connect(context.destination);
+        node.onended = done;
+        run.started = context.currentTime;
+        node.start(0,run.offset);
+        run.node = node;
+        status.textContent = 'AI-generated voice · ' + sourceReader.label(lang);
+        return;
+      } catch (_) { run.buffer = null; }
+    }
+    stop('AI narration unavailable · ' + sourceReader.label(lang) + '. Please retry.');
   }
+
   function pause() {
     const old = current;
     const offset = old.node ? old.offset + context.currentTime - old.started : 0;
@@ -334,15 +352,15 @@ const narration = (() => {
     const saved = same ? current : null;
     stop();
     if (clicked) positions[side] = index;
-    const run = current = {side,clicked,target:targetLang,abort:new AbortController(),local:!config.audioMember,
+    const run = current = {side,clicked,target:targetLang,abort:new AbortController(),
       buffer:saved?.buffer,offset:saved?.offset || 0};
     render();
     try {
-      if (!run.local) {
+      if (config.audioMember) {
         context = context || new (window.AudioContext || window.webkitAudioContext)();
-        context.resume().catch(() => { if (current === run) stop('Tap Play to enable sound.'); });
+        context.resume().catch(() => {});
       }
-    } catch (_) { run.local = true; }
+    } catch (_) { /* Device TTS remains available. */ }
     next(run);
   }
   buttons.forEach((button,side) => button.addEventListener('click',() => play(side)));
