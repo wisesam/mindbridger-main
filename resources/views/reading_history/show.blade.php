@@ -1128,7 +1128,9 @@ a.badge.badge-olive:focus {
     <button type="button" id="mbTextTab" role="tab" aria-selected="false" aria-controls="bilingualReaderModal" tabindex="-1">{{ __('Bilingual') }} <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span class="sr-only"> + Audio</span></button>
   </div>
   <div id="mbTabLanguage"></div>
-  <button type="button" class="mb-tabs-close" data-dismiss="modal" aria-label="{{ __('Close') }}">×</button>
+  <button type="button" class="mb-tabs-close" data-dismiss="modal" aria-label="{{ __('Close') }}">
+    <span>{{ __('Close') }}</span><span class="mb-tabs-close-x" aria-hidden="true">&times;</span>
+  </button>
 </div>
 <div id="mbPdfPanel" role="tabpanel" aria-labelledby="mbPdfTab">
 <div class="modal-header py-2">
@@ -1687,10 +1689,16 @@ a.badge.badge-olive:focus {
 }
 #fullscreenModal .mb-tabs-bar {display:flex;align-items:center;gap:8px;padding:5px 10px;background:#fff;border-bottom:1px solid #dce4ee}
 #fullscreenModal .mb-tabs {display:flex;background:#edf2f7;border-radius:9px;padding:3px}
-#fullscreenModal .mb-tabs button,#fullscreenModal .mb-tabs-close {border:0;background:transparent;color:#35516b;font:600 14px/1.2 system-ui;padding:8px 14px;border-radius:7px;cursor:pointer}
+#fullscreenModal .mb-tabs button {border:0;background:transparent;color:#35516b;font:600 14px/1.2 system-ui;padding:8px 14px;border-radius:7px;cursor:pointer}
 #fullscreenModal .mb-tabs button[aria-selected="true"] {background:#174b70;color:white}
-#fullscreenModal .mb-tabs-close {font-size:24px;padding:3px 9px;margin-left:auto}
-#fullscreenModal .mb-tabs-close:hover {background:#f1f5f9}
+#fullscreenModal .mb-tabs-close {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  flex:0 0 auto;min-height:44px;min-width:112px;padding:7px 16px;margin-left:auto;
+  border:2px solid #6b713b;border-radius:9px;background:#6b713b;color:#fff;
+  font:700 16px/1.2 system-ui;white-space:nowrap;cursor:pointer;
+}
+#fullscreenModal .mb-tabs-close .mb-tabs-close-x {font-size:24px;line-height:1}
+#fullscreenModal .mb-tabs-close:hover,#fullscreenModal .mb-tabs-close:focus {background:#565d2e;border-color:#565d2e;color:#fff}
 #fullscreenModal .mb-tabs-bar button:focus-visible {outline:3px solid #3799ed;outline-offset:1px}
 #mbTabLanguage {min-width:0;flex:0 1 164px}
 #mbTabLanguage select {width:100%!important;margin:0!important}
@@ -1714,7 +1722,7 @@ a.badge.badge-olive:focus {
 @media(max-width:520px) {
  #fullscreenModal .mb-tabs-bar {padding:4px;gap:4px}
  #fullscreenModal .mb-tabs button {font-size:13px;padding:8px 6px;white-space:nowrap}
- #fullscreenModal .mb-tabs-close {padding:4px 8px}
+ #fullscreenModal .mb-tabs-close {min-width:0;min-height:44px;padding:6px 9px;gap:5px;font-size:14px}
  #fullscreenModal #bilingualReaderModal .mb-reader-header {padding:6px 10px}
 }
 </style>
