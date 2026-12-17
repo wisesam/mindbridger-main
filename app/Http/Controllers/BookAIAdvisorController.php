@@ -963,8 +963,22 @@ class BookAIAdvisorController extends Controller
         // No provider request, translation row or translation quota in original mode.
         if ($prepareOriginal) {
             $lang = $validated['source_lang'] ?? 'auto';
-            $keys = $isGuest ? [] : array_map(fn ($source) =>
+            $keys = array_map(fn ($source) =>
                 $this->originalAudioKey($inst, $bookRecord->id, $lang, $source), $segments);
+            if ($isGuest) {
+                $budget = "mb_original_preview.$inst.{$bookRecord->id}.$previewPage";
+                $fresh = array_filter(array_combine($keys, $segments), fn ($text, $key) =>
+                    !Cache::has($this->previewAudioGrant($inst, $bookRecord->id, $key)), ARRAY_FILTER_USE_BOTH);
+                $used = (int) session($budget, 0) + array_sum(array_map(
+                    static fn ($text) => mb_strlen($text, 'UTF-8'), $fresh
+                ));
+                if ($used > 32000) {
+                    return response()->json(['message' => 'Free audio preview limit reached. Please sign in.',
+                        'sign_in_required' => true], 403);
+                }
+                session([$budget => $used]);
+                $this->allowPreviewAudio($inst, $bookRecord->id, $keys);
+            }
             return response()->json(['original_only' => true, 'audio_keys' => $keys]);
         }
 
@@ -1083,10 +1097,13 @@ class BookAIAdvisorController extends Controller
                 }
             }
             $translations = array_map(static fn ($hash) => $saved[$hash], $segmentKeys);
+            if ($isGuest) {
+                $this->allowPreviewAudio($inst, $bookRecord->id, $segmentKeys);
+            }
             return response()->json([
                 'target_language' => $targetCode,
                 'translations' => $translations,
-                'audio_keys' => $isGuest ? [] : $segmentKeys,
+                'audio_keys' => $segmentKeys,
                 'cache_hits' => $initialHits,
             ]);
         } catch (\Illuminate\Contracts\Cache\LockTimeoutException $e) {
@@ -1247,6 +1264,22 @@ PROMPT,
         return array_values($sorted);
     }
 
+    // A shared translation hash alone never authorizes a guest to play it.
+    private function previewAudioGrant($inst, $bookId, string $segment): string
+    {
+        return 'mb-preview-audio:' . hash('sha256', json_encode([
+            session()->getId(), (string) $inst, (string) $bookId, $segment
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private function allowPreviewAudio($inst, $bookId, array $keys): void
+    {
+        $ttl = max(1, (int) config('session.lifetime', 120)) * 60;
+        foreach (array_unique($keys) as $key) {
+            Cache::put($this->previewAudioGrant($inst, $bookId, $key), true, $ttl);
+        }
+    }
+
     private function originalAudioKey($inst, $bookId, string $lang, string $text): string
     {
         // Bind playback to this account, institution, book, language and submitted text.
@@ -1257,7 +1290,7 @@ PROMPT,
 
     private function readBookAudio(Request $request, $book)
     {
-        abort_unless(Auth::check(), 401);
+
         $inst = session('lib_inst');
         abort_if(!$inst && config('app.multi_inst'), 403);
         $inst = $inst ?: config('app.inst', 1);
@@ -1267,10 +1300,13 @@ PROMPT,
             'segment' => 'required|string|size:64',
             'side' => 'required|in:original,translation',
             'source' => 'required|string|max:1100',
-            'source_lang' => ['sometimes', 'regex:/^(?:auto|[a-z]{2})$/D'],
+            'source_lang' => 'sometimes|regex:/^(?:auto|[a-z]{2})$/D',
             'playback_lang' => 'sometimes|string|in:auto,en,ko,id,ar,bn,zh,fr,de,hi,it,ja,jv,ms,mn,pa,pt,ru,es,ta,te,tr,ur,vi',
             'original_only' => 'sometimes|boolean',
         ]);
+        if (!Auth::check()) {
+            abort_unless(Cache::has($this->previewAudioGrant($inst, $record->id, $input['segment'])), 403);
+        }
         $hint = $input['source_lang'] ?? 'auto';
         if ($input['original_only'] ?? false) {
             $text = $input['source'];
@@ -1329,11 +1365,12 @@ PROMPT,
                     \Illuminate\Support\Facades\Log::warning('MB audio readiness failed', ['trace' => $request->attributes->get('mb_audio_trace')]);
                     return response()->json(['message' => 'Device voice only'], 503);
                 }
-                $allowed = Cache::lock('book-audio-budget', 5)->block(2, function () {
+                $allowed = Cache::lock('book-audio-budget', 5)->block(2, function () use ($request) {
                     $daily = 'book-audio-day:' . now()->toDateString();
-                    $user = 'book-audio-user:' . Auth::id();
+                    $user = Auth::check() ? 'book-audio-user:' . Auth::id()
+                        : 'book-audio-guest:' . hash('sha256', (string) $request->ip());
                     if (config('book_audio.daily') < 1 || RateLimiter::tooManyAttempts($daily, config('book_audio.daily')) ||
-                        RateLimiter::tooManyAttempts($user, 200)) return false;
+                        RateLimiter::tooManyAttempts($user, 40)) return false;
                     RateLimiter::hit($daily, 86400);
                     RateLimiter::hit($user, 60);
                     return true;
