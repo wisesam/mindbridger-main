@@ -1300,7 +1300,7 @@ PROMPT,
             'segment' => 'required|string|size:64',
             'side' => 'required|in:original,translation',
             'source' => 'required|string|max:1100',
-            'source_lang' => 'sometimes|regex:/^(?:auto|[a-z]{2})$/D',
+            'source_lang' => ['sometimes', 'string', 'regex:/^(?:auto|[a-z]{2})$/D'],
             'playback_lang' => 'sometimes|string|in:auto,en,ko,id,ar,bn,zh,fr,de,hi,it,ja,jv,ms,mn,pa,pt,ru,es,ta,te,tr,ur,vi',
             'original_only' => 'sometimes|boolean',
         ]);
