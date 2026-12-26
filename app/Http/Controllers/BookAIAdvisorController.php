@@ -1334,7 +1334,8 @@ PROMPT,
         $model = config('book_audio.model');
         $voice = config('book_audio.voice');
         $hash = hash('sha256', $text);
-        $audioVersion = $language === 'ar' ? 'v3-ar' : 'v2-native';
+        $audioVersion = $language === 'ar' ? 'v3-ar' :
+            ($language === 'mn' ? 'v3-mn-khalkha' : 'v2-native');
         $key = hash('sha256', json_encode([$audioVersion, (string) $inst, (string) $record->id,
             $language, $hash, $model, $voice], JSON_THROW_ON_ERROR));
         $stem = 'book_audio/' . substr($key, 0, 2) . '/' . $key;

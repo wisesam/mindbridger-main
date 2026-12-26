@@ -28,7 +28,7 @@ LANGUAGES = {
     "ja": "Japanese, ja-JP",
     "jv": "Javanese, jv-ID",
     "ms": "Malay, ms-MY",
-    "mn": "Mongolian, mn-MN",
+    "mn": "modern standard Khalkha Mongolian as spoken in Ulaanbaatar, Mongolia (Монгол хэл, mn-MN)",
     "pa": "Punjabi, pa-IN",
     "pt": "Portuguese, pt-BR",
     "ru": "Russian, ru-RU",
@@ -48,6 +48,15 @@ def narrate(job, dial=connect):
     locale = "the passage's own language" if language == "auto" else LANGUAGES[language]
     if language == "ar":
         locale += ". Observe written vowel marks and shadda, and read numbers naturally in Arabic"
+    if language == "mn":
+        locale += (
+            ". Use the native pronunciation of contemporary standard Khalkha Mongolian, "
+            "not Russian or any European pronunciation of Cyrillic letters. "
+            "Read Ө/ө and Ү/ү distinctly from О/о and У/у, observe Mongolian vowel harmony, "
+            "long and short vowels, Х/х and other consonants in their Mongolian context. "
+            "Use normal Ulaanbaatar speech rhythm, natural phrasing and intonation. "
+            "Read the written Mongolian text exactly, without paraphrasing or transliteration"
+        )
     request = {"type": "response.create", "response": {
         "conversation": "none", "output_modalities": ["audio"],
         "audio": {"output": {"voice": job["voice"],

@@ -29,7 +29,12 @@ const sourceReader = (() => {
     if (kana && han + kana > majority) return 'ja';
     for (const [lang,re] of scripts) if (count(re) > majority) return lang;
     if (han > majority) return 'zh';
-    if (count(/[а-яёөү]/gu) > majority) return /[өү]|(?:^|\s)(сайн|байна|болон|бид|хүн|монгол)(?:\s|$)/u.test(text) ? 'mn' : 'ru';
+    if (count(/[а-яёөү]/gu) > majority) {
+      if (/[өү]/u.test(text) || /(?:^|[^\p{L}])(сайн|байна|байгаа|болон|бид|хүн|монгол|юм|гэж|гэсэн|бөгөөд|тэр|тэд|энэ|өөрийн|манай|бүх|тухай)(?=$|[^\p{L}])/u.test(text)) return 'mn';
+      if (/(?:^|[^\p{L}])(это|который|которая|был|была|что|чтобы|здесь|очень|потому|сегодня|русский|россия)(?=$|[^\p{L}])/u.test(text)) return 'ru';
+      // Shared Cyrillic without distinctive words: consult PDF/catalog metadata.
+      return 'auto';
+    }
     if (count(/(?=\p{L})\p{Script=Arabic}/gu) > majority) return /[ٹڈڑںھۓے]/u.test(text) ? 'ur' : 'ar';
     if (count(/\p{Script=Latin}/gu) <= majority) return 'auto';
     const words = new Set(text.match(/\p{L}+/gu) || []);
@@ -70,6 +75,8 @@ const sourceReader = (() => {
     const letters = text.match(/\p{L}/gu) || [];
     if (letters.length >= 4 && letters.every(c=>/\p{Script=Latin}/u.test(c)) &&
         !['en','id','ms','jv','fr','de','it','pt','es','tr','vi'].includes(hint)) return 'auto';
+    if (!['mn','ru'].includes(hint) && letters.length >= 4 &&
+        letters.every(c=>/\p{Script=Cyrillic}/u.test(c))) return 'auto';
     return hint;
   }
   const detectedRows = new WeakMap();
@@ -80,7 +87,7 @@ const sourceReader = (() => {
     if (detectedRows.get(row)?.text !== text) detectedRows.set(row,{text,lang:guess(text)});
     const {lang} = detectedRows.get(row);
     if ((lang === 'zh' && hint === 'ja' && !/[ぁ-ヿ]/u.test(text)) ||
-        (lang === 'ru' && hint === 'mn') || (lang === 'ar' && hint === 'ur')) return hint;
+        (lang === 'ar' && hint === 'ur')) return hint;
     return lang === 'auto' ? fallback(text,hint) : lang;
   }
   function label(lang = original()) { return known[lang] || 'Auto'; }
@@ -120,16 +127,65 @@ const narration = (() => {
   const aiToggle = document.createElement('button');
   aiToggle.type = 'button';
   aiToggle.className = 'btn btn-sm btn-outline-secondary';
-  aiToggle.textContent = 'Auto voice';
+  aiToggle.textContent = 'TTS first · Energy saving';
   aiToggle.setAttribute('aria-pressed','false');
   aiToggle.title = 'Switch between device-first automatic playback and AI voice';
   status.before(aiToggle);
   let preferAI = false;
+  const themeStyle = document.createElement('style');
+  themeStyle.textContent = `
+    #bilingualReaderModal[data-mb-audio-mode="tts"] {
+      --mb-reader-bg:#edf8ee; --mb-reader-head:#e3f3e6;
+      --mb-reader-border:#bbdfc3; --mb-reader-ink:#166534;
+      --mb-reader-light:#d9f0df; --mb-reader-active:#237346;
+    }
+    #bilingualReaderModal[data-mb-audio-mode="ai"] {
+      --mb-reader-bg:#fff0f5; --mb-reader-head:#fce4ed;
+      --mb-reader-border:#efbfd2; --mb-reader-ink:#9d174d;
+      --mb-reader-light:#fbd6e5; --mb-reader-active:#b4235d;
+    }
+    #bilingualReaderModal[data-mb-audio-mode],
+    #bilingualReaderModal[data-mb-audio-mode] .modal-body,
+    #bilingualReaderModal[data-mb-audio-mode] .mb-reader-scroll,
+    #bilingualReaderModal[data-mb-audio-mode] > .modal-dialog > .modal-content {
+      background:var(--mb-reader-bg);
+    }
+    #bilingualReaderModal[data-mb-audio-mode] .modal-header,
+    #bilingualReaderModal[data-mb-audio-mode] .mb-reader-header {
+      background:var(--mb-reader-head); border-color:var(--mb-reader-border);
+    }
+    #bilingualReaderModal[data-mb-audio-mode] .pair {border-color:var(--mb-reader-border)}
+    #bilingualReaderModal[data-mb-audio-mode] .page {border-color:var(--mb-reader-border)}
+    #bilingualReaderModal[data-mb-audio-mode] [data-narrate],
+    #bilingualReaderModal[data-mb-audio-mode] .mb-voice-mode {
+      background:var(--mb-reader-light); color:var(--mb-reader-ink);
+      border:1px solid var(--mb-reader-border);
+    }
+    #bilingualReaderModal[data-mb-audio-mode] [data-narrate][aria-pressed="true"],
+    #bilingualReaderModal[data-mb-audio-mode] .mb-voice-mode[aria-pressed="true"] {
+      background:var(--mb-reader-active); color:white; border-color:var(--mb-reader-active);
+    }
+    @media print {
+      #bilingualReaderModal[data-mb-audio-mode],
+      #bilingualReaderModal[data-mb-audio-mode] .modal-body,
+      #bilingualReaderModal[data-mb-audio-mode] .mb-reader-scroll,
+      #bilingualReaderModal[data-mb-audio-mode] > .modal-dialog > .modal-content {
+        background:white;
+      }
+    }
+  `;
+  document.head.appendChild(themeStyle);
+  aiToggle.classList.add('mb-voice-mode');
+  function setTheme(engine) {
+    root.dataset.mbAudioMode = engine;
+  }
+  setTheme('tts');
   aiToggle.addEventListener('click', () => {
     if (current && !current.paused) pause();
     preferAI = !preferAI;
     if (current?.paused) { current.buffer = null; current.offset = 0; }
-    aiToggle.textContent = preferAI ? 'AI voice' : 'Auto voice';
+    aiToggle.textContent = preferAI ? 'AI Reading · Expressive' : 'TTS first · Energy saving';
+    setTheme(preferAI ? 'ai' : 'tts');
     aiToggle.setAttribute('aria-pressed', String(preferAI));
     status.textContent = preferAI ? 'AI voice preferred when available.' : 'Device voice first, AI fallback.';
   });
@@ -146,9 +202,9 @@ const narration = (() => {
     el.classList.toggle('mb-speaking', el === marked || highlights.has(el));
     // Restore the existing yellow marker or normal text when playback moves on.
     const playing = el === marked;
-    el.style.backgroundColor = playing ? '#6b713b' : '';
+    el.style.backgroundColor = playing ? 'var(--mb-reader-active)' : '';
     el.style.color = playing ? '#ffffff' : '';
-    el.style.boxShadow = playing ? '0 0 0 3px #6b713b' : '';
+    el.style.boxShadow = playing ? '0 0 0 3px var(--mb-reader-active)' : '';
     el.setAttribute('aria-pressed', String(marking() ? highlights.has(el) : el === marked));
   }
   function select(el) {
@@ -184,7 +240,8 @@ const narration = (() => {
       el.title = marking() ? 'Toggle yellow highlight' : 'Play or pause from here · ' + labels[i];
       paint(el);
     }));
-    // No speculative AI requests: only request audio for the current block.
+    // New translated batches may arrive while the current sentence plays.
+    if (current?.aiPipeline) prefetch(current);
   }
 
   function stop(message = '') {
@@ -194,6 +251,7 @@ const narration = (() => {
       clearTimeout(run.timer);
       clearTimeout(run.speechTimer);
       run.abort.abort();
+      cancelPrepared(run);
       if (run.node) { run.node.onended = null; run.node.stop(); }
       if (run.speech) window.speechSynthesis.cancel();
     }
@@ -222,13 +280,13 @@ const narration = (() => {
     labels = ['Original', targetNames[lang] || lang];
     targetLang = lang;
     loading = true;
+    setTheme(preferAI ? 'ai' : 'tts');
     positions = [0,0];
     mode(false);
   }
 
   // Resolve errors as values so an unused preload never triggers an unhandled rejection.
-  async function load(run,row) {
-    const signal = run.abort.signal;
+  async function load(run,row,signal = run.abort.signal) {
     try {
       for (let attempt = 0; attempt < 28 && !signal.aborted; attempt++) {
         const r = await fetch(config.translationUrl, {
@@ -246,13 +304,57 @@ const narration = (() => {
         }
         if (r.redirected || [401,403,404,419].includes(r.status)) return {denied:true, status:r.status};
         if (!r.ok || !r.headers.get('content-type')?.startsWith('audio/')) return {status:r.status};
-        const buffer = await context.decodeAudioData(await r.arrayBuffer());
-        return {buffer};
+        const bytes = await r.arrayBuffer();
+        if (signal.aborted) return {cancelled:true};
+        const buffer = await context.decodeAudioData(bytes);
+        return signal.aborted ? {cancelled:true} : {buffer};
       }
     } catch (error) { if (!signal.aborted) console.warn('[MB audio] network/decode', error.name); return {error:'Network or audio decoding failure'}; }
     return {error:'Audio preparation timed out'};
   }
+  // Each playback run owns its queue. At most the current sentence plus two
+  // upcoming sentences are requested; the server still checks signed keys,
+  // preview authorization, cache and usage limits for every request.
+  const LOOKAHEAD = 2;
+  function cancelPrepared(run) {
+    run.aiPipeline = false;
+    run.preloadAbort?.abort();
+    run.prepared?.clear();
+  }
+  function beginPipeline(run,lang) {
+    if (!run.preloadAbort || run.preloadAbort.signal.aborted) {
+      run.preloadAbort = new AbortController();
+      run.prepared = new Map();
+    }
+    run.aiPipeline = true;
+    run.aiLang = lang;
+  }
+  function prepare(run,row) {
+    if (!run.prepared.has(row)) {
+      const promise = load(run,row,run.preloadAbort.signal);
+      run.prepared.set(row,promise);
+    }
+    return run.prepared.get(row);
+  }
+  function prefetch(run) {
+    if (current !== run || run.paused || !run.aiPipeline || !context) return;
+    const list = rows();
+    const index = positions[run.side];
+    for (let n = 1; n <= LOOKAHEAD; n++) {
+      const row = list[index+n];
+      if (!row || !cell(row,run.side) || !canRequestAI(row)) break;
+      // In TTS-first mode, avoid generating audio in other languages that may
+      // have a usable device voice. Explicit AI mode can prefetch either side.
+      if (!preferAI && (language(run,row) !== run.aiLang || hasDeviceVoice(language(run,row)))) break;
+      prepare(run,row);
+    }
+  }
   const voiceTag = v => String(v.lang || '').toLowerCase().replace(/_/g,'-').replace(/^in(-|$)/,'id$1');
+  function hasDeviceVoice(lang) {
+    try {
+      return !!window.speechSynthesis?.getVoices().some(v => voiceTag(v).split('-')[0] === lang && !failedVoices.has(voiceId(v)));
+    } catch (_) { return false; }
+  }
   async function findVoice(run,lang) {
     const synth = window.speechSynthesis;
     const locale = sourceReader.locales[lang];
@@ -303,7 +405,9 @@ const narration = (() => {
           finish(true); done();
         };
         utterance.onerror = fail;
-        status.textContent = 'Device voice · ' + voice.lang;
+        cancelPrepared(run);
+        setTheme('tts');
+        status.textContent = 'TTS Reading · ' + voice.lang;
         run.speechTimer = setTimeout(fail,5000);
         try { synth.speak(utterance); } catch (_) { fail(); }
       });
@@ -343,13 +447,17 @@ const narration = (() => {
       run.offset = 0;
       positions[side]++;
       select(null);
-      run.timer = setTimeout(() => advance(run), 250);
+      run.prepared?.delete(row);
+      // AI buffers are already decoded; don't insert a fixed 250 ms pause.
+      if (run.aiPipeline) advance(run);
+      else run.timer = setTimeout(() => advance(run), 250);
     };
     const lang = language(run,row);
     const allowed = canRequestAI(row);
     const aiFirst = preferAI && allowed;
     console.info('[MB audio] selection', {language:lang, aiPreferred:preferAI, aiAllowed:allowed, audioMember:!!config.audioMember, context:context?.state || 'unavailable'});
-    if (!run.buffer && !aiFirst) {
+    const queuedAI = run.aiPipeline && run.prepared?.has(row) && !hasDeviceVoice(lang);
+    if (!run.buffer && !aiFirst && !queuedAI) {
       status.textContent = 'Checking device voice…';
       if (await device(run,el.textContent,lang,done)) return;
       if (current !== run || run.paused) return;
@@ -357,8 +465,12 @@ const narration = (() => {
     if (!allowed) return stop('No usable device voice · ' + sourceReader.label(lang) + '. Sign in or reopen the section for AI narration.');
     let result = {error:'Web Audio unavailable in this browser'};
     if (context) {
+      setTheme('ai');
+      beginPipeline(run,lang);
       status.textContent = 'Preparing AI narration · ' + sourceReader.label(lang) + '…';
-      result = run.buffer ? {buffer:run.buffer} : await load(run,row);
+      const pending = run.buffer ? Promise.resolve({buffer:run.buffer}) : prepare(run,row);
+      prefetch(run);
+      result = await pending;
       if (current !== run || run.paused) return;
       if (result.buffer) {
         try {
@@ -372,13 +484,14 @@ const narration = (() => {
           run.started = context.currentTime;
           node.start(0,run.offset);
           run.node = node;
-          status.textContent = 'AI-generated voice · ' + sourceReader.label(lang);
+          status.textContent = 'AI Reading · ' + sourceReader.label(lang);
           return;
         } catch (_) { run.buffer = null; run.offset = 0; result = {error:'Browser could not start AI audio. Tap Play to retry.'}; }
       }
     }
     // Explicit AI preference is not a dead end if a device voice works.
-    if (aiFirst && !run.buffer) {
+    if ((aiFirst || queuedAI) && !run.buffer) {
+      cancelPrepared(run);
       if (await device(run,el.textContent,lang,done)) return;
       if (current !== run || run.paused) return;
     }
@@ -406,6 +519,7 @@ const narration = (() => {
     const saved = same ? current : null;
     stop();
     if (clicked) positions[side] = index;
+    setTheme(preferAI ? 'ai' : 'tts');
     const run = current = {side,clicked,target:targetLang,abort:new AbortController(),
       buffer:saved?.buffer,offset:saved?.offset || 0};
     render();
