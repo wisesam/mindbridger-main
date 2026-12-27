@@ -983,7 +983,12 @@ class BookAIAdvisorController extends Controller
         }
 
         $targetCode = $validated['target_language'];
-        $targetName = $targetCode === 'ar' ? 'Modern Standard Arabic (العربية الفصحى)' : $languageNames[$targetCode];
+        // English is an active translation/editing mode, including for texts
+        // already written in English (e.g. the King James Version of the Bible).
+        // Do not treat an English source as automatically 'already translated'.
+        $modernEnglish = $targetCode === 'en';
+        $targetName = $modernEnglish ? 'Modern American English'
+            : ($targetCode === 'ar' ? 'Modern Standard Arabic (العربية الفصحى)' : $languageNames[$targetCode]);
         $sourceHint = match ((string) $bookRecord->c_lang) {
             '10' => 'English',
             '1040' => 'Indonesian',
@@ -992,10 +997,12 @@ class BookAIAdvisorController extends Controller
         $model = env('OPENAI_TRANSLATION_MODEL', 'gpt-5.6-luna');
         $key = env('OPENAI_API_KEY');
 
-        // Persistent, shared translation memory. Permissions and preview page
-        // checks above apply equally to saved and newly translated text.
+        // Persistent, shared translation memory. English uses a new version
+        // so previously cached English-to-English copies cannot be reused.
+        // All other languages retain their existing cache keys and translations.
+        $translationVersion = $modernEnglish ? 'quality-v6-modern-us-en-v1' : 'quality-v5-segment-v1';
         $segmentKeys = array_map(static fn ($text) => hash('sha256', json_encode([
-            'quality-v5-segment-v1', (string) $inst, (string) $bookRecord->id,
+            $translationVersion, (string) $inst, (string) $bookRecord->id,
             $model, $sourceHint, $targetCode, $text
         ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)), $segments);
         $unique = array_combine($segmentKeys, $segments);
@@ -1030,9 +1037,10 @@ class BookAIAdvisorController extends Controller
                     $lock->block(15);
                     $saved = $readSaved();
                     $missing = array_diff_key($unique, $saved);
-                    // Promote a still-live old batch without another AI call.
-                    // Old keys lack source-hint versioning; reuse only exact batches.
-                    $legacy = $missing ? Cache::get($legacyKey) : null;
+                    // Reuse legacy batches for existing non-English modes only.
+                    // Old English results were copied verbatim and must NOT be
+                    // promoted into the modern-English translation memory.
+                    $legacy = (!$modernEnglish && $missing) ? Cache::get($legacyKey) : null;
                     $newResults = [];
                     if (is_array($legacy) && count($legacy) === count($segments)) {
                         foreach ($segmentKeys as $i => $hash) {
@@ -1137,6 +1145,31 @@ class BookAIAdvisorController extends Controller
             ),
         ];
 
+        $modernEnglish = $targetName === 'Modern American English';
+        $sameLanguageRule = $modernEnglish
+            ? <<<'RULE'
+   ENGLISH-TO-ENGLISH IS NOT A NO-OP. Translate or faithfully rewrite EVERY
+   meaningful English passage into clear, idiomatic, contemporary American
+   English, even if the source is already English. For Early Modern English
+   (e.g. KJV Bible), modernize thou/thee/thy/thine/ye, art/hast/hath/doth,
+   verily, unto, begat and obsolete word meanings IN CONTEXT. For example,
+   'Verily I say unto thee' can become 'Truly, I tell you'. Modernize sentence
+   structure and syntax where needed. For already-natural modern English,
+   lightly polish clarity and readability without gratuitous rewording.
+   Return your own faithful rendering, NOT a quotation copied from another
+   published modern Bible translation. Preserve precise meaning, theology,
+   names, pronoun referents, biblical imagery, speaker, verse/section numbers,
+   and any meaningful distinctions; do not add explanations or interpretations.
+   All non-skipped results MUST set already_target=false, even when an unchanged
+   proper name, short phrase or verse label is unavoidable. translated must
+   contain the new English text (not an empty string).
+RULE
+            : <<<'RULE'
+   If completely in the target language, return the original text unchanged
+   and already_target=true. For mixed-language text, translate only the parts
+   that are not in the target language.
+RULE;
+
         $response = Http::withToken($key)
             ->acceptJson()
             ->timeout(90)
@@ -1154,9 +1187,7 @@ merge or reorder different indices and do not add commentary.
 1. NORMAL PROSE: Translate faithfully into {$targetName}; keep names,
    dates, quotations, technical vocabulary, and meaning. Do not summarize.
    Detect the actual language of EACH segment, not only the book's language.
-   If completely in {$targetName}, return the original text unchanged and
-   already_target=true. For mixed-language text, translate only the parts
-   that are not in {$targetName}.
+{$sameLanguageRule}
 
 2. CHAPTER/SECTION HEADINGS: Treat short numbered or lettered headings as
    TITLES, not isolated sentences. Preserve headings and their chapter
@@ -1254,9 +1285,12 @@ PROMPT,
                 throw new \RuntimeException('The translation response has invalid paragraph alignment.');
             }
             $sorted[$i] = [
+                // The existing frontend/audio code uses already_target=true
+                // to replace the translation with the original source. Never
+                // allow that shortcut for the Modern American English mode.
                 'translated' => $item['skip'] ? ''
-                    : ($item['already_target'] ? $segments[$i] : $item['translated']),
-                'already_target' => $item['skip'] ? false : $item['already_target'],
+                    : (($item['already_target'] && !$modernEnglish) ? $segments[$i] : $item['translated']),
+                'already_target' => $item['skip'] ? false : (!$modernEnglish && $item['already_target']),
                 'skip' => $item['skip'],
             ];
         }
