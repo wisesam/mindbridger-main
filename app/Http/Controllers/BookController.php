@@ -311,6 +311,52 @@ class BookController extends Controller
     }
 
     /**
+     * Remember the last opened ToC section without changing section/book status.
+     * The saved position belongs only to the authenticated reader and institution.
+     */
+    public function saveReadingPosition(Request $request, $book_id)
+    {
+        abort_unless(Auth::check() && !Auth::user()->isAdmin(), 403);
+        $validated = $request->validate([
+            'idx' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $inst = session('lib_inst');
+        abort_unless($inst !== null, 403);
+        $book = Book::where('inst', $inst)->where('id', $book_id)->firstOrFail();
+        abort_unless($book->canViewBook(), 404);
+        abort_unless($book->canReadEresource(), 403);
+
+        $history = ReadingHistory::where('inst', $inst)
+            ->where('user_id', Auth::user()->id)
+            ->where('book_id', $book->id)
+            ->firstOrFail();
+
+        $idx = (int) $validated['idx'];
+        $sections = $history->historyData;
+        if (is_string($sections)) {
+            $sections = json_decode($sections, true);
+        }
+        $found = false;
+        foreach (is_array($sections) ? $sections : [] as $key => $section) {
+            if (!is_array($section) || (string) ($section['idx'] ?? $key) !== (string) $idx) {
+                continue;
+            }
+            $start = (int) ($section['start'] ?? $section['page'] ?? 0);
+            $end = (int) ($section['end'] ?? $section['page'] ?? $start);
+            $found = $start > 0 && $end >= $start;
+            break;
+        }
+        abort_unless($found, 422, 'Invalid ToC section.');
+
+        // Only this column is changed; never overwrite historyData or its summaries.
+        $history->last_toc_idx = $idx;
+        $history->save();
+
+        return response()->json(['success' => true, 'idx' => $idx]);
+    }
+
+    /**
      * Show the form for editing the specified resource.
      *
      * @param  int  $id

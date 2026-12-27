@@ -143,6 +143,12 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/reading-history/{book}/section-summary/get', [ReadingHistoryController::class, 'section_summary_get'])
         ->name('reading_history.section_summary.get');
 
+    Route::post(
+        'reading_history/{book}/position',
+        [BookController::class, 'saveReadingPosition']
+    )
+    ->middleware('auth')
+    ->name('reading_history.position');
 });
 
 

@@ -18,6 +18,50 @@
         $historyTocMode = true;
     }
 
+    // The User model uses email as its authentication key. ReadingHistory.user_id
+    // stores users.id, so Auth::id() must not be used for this comparison.
+    $mbRememberToc = $historyTocMode && isset($readingHistory)
+        && (string) $readingHistory->user_id === (string) Auth::user()->id;
+    $mbResumeIdx = null;
+    $mbPositionUrl = $mbRememberToc ? route('reading_history.position', ['book' => $book->id]) : null;
+    if ($mbRememberToc) {
+        $mbSavedIdx = $readingHistory->last_toc_idx;
+        $mbLatestActivity = '';
+        $mbLatestIdx = null;
+        $mbLastReadingIdx = null;
+        $mbLastCompletedIdx = null;
+        $mbHistorySections = $readingHistory->historyData;
+        if (is_string($mbHistorySections)) $mbHistorySections = json_decode($mbHistorySections, true);
+
+        foreach (is_array($mbHistorySections) ? $mbHistorySections : [] as $key => $section) {
+            if (!is_array($section)) continue;
+            $start = (int) ($section['start'] ?? $section['page'] ?? 0);
+            $end = (int) ($section['end'] ?? $section['page'] ?? $start);
+            if ($start < 1 || $end < $start) continue;
+
+            $idx = $section['idx'] ?? $key;
+            if ($mbSavedIdx !== null && (string) $mbSavedIdx === (string) $idx) {
+                $mbResumeIdx = $idx;
+            }
+
+            // Legacy histories may have status but no timestamps.
+            $sectionStatus = $section['status'] ?? 'none';
+            if ($sectionStatus === 'in_progress') $mbLastReadingIdx = $idx;
+            if ($sectionStatus === 'completed') $mbLastCompletedIdx = $idx;
+            if (!in_array($sectionStatus, ['in_progress', 'completed', 'suspended'], true)) continue;
+
+            $activity = max((string) ($section['start_time'] ?? ''), (string) ($section['end_time'] ?? ''));
+            if ($activity !== '' && $activity >= $mbLatestActivity) {
+                $mbLatestActivity = $activity;
+                $mbLatestIdx = $idx;
+            }
+        }
+
+        // Prefer the exact bookmark. For older books, restore the latest reading
+        // activity, or the last in-progress/completed ToC row if times are absent.
+        $mbResumeIdx = $mbResumeIdx ?? $mbLatestIdx ?? $mbLastReadingIdx ?? $mbLastCompletedIdx;
+    }
+
 // Bilingual Reader: share the same endpoint as the working Book page.
 $readerSourceLang = config('book_audio.languages', [])[(string) $book->c_lang] ?? 'auto';
 $readerTranslationUrl = route('book.bilingual.translate', ['book' => $book->id]);
@@ -204,6 +248,51 @@ a.badge.badge-olive:focus {
       return Number.isInteger(start) && start > 0 && Number.isInteger(end) && end >= start;
     });
   }
+  @if($mbRememberToc)
+  const mbPositionUrl = @json($mbPositionUrl);
+  const mbPositionCsrf = @json(csrf_token());
+  let mbResumeButton = null;
+  let mbPositionQueue = Promise.resolve();
+
+  function mbMarkResume(button, scroll = false) {
+    if (!button || !mbTocEntries().includes(button)) return;
+    document.querySelectorAll('#tocAccordion .mb-resume-row').forEach(row => row.classList.remove('mb-resume-row'));
+    document.querySelectorAll('#tocAccordion .mb-resume-badge').forEach(badge => badge.remove());
+    mbResumeButton = button;
+    const row = button.closest('.list-group-item, .card-header');
+    if (!row) return;
+    row.classList.add('mb-resume-row');
+    const badge = document.createElement('span');
+    badge.className = 'badge badge-info ml-1 mb-resume-badge';
+    badge.textContent = @json(__('Last opened'));
+    const label = row.matches('.card-header') ? row.querySelector('h5').firstElementChild : row.firstElementChild;
+    if (label) label.appendChild(badge);
+    if (scroll) {
+      const collapse = row.closest('.collapse');
+      if (collapse && !collapse.classList.contains('show')) {
+        $(collapse).one('shown.bs.collapse', () => row.scrollIntoView({block:'center'})).collapse('show');
+      } else {
+        row.scrollIntoView({block:'center'});
+      }
+    }
+  }
+
+  function mbSaveResume(button) {
+    if (!mbTocEntries().includes(button)) return;
+    mbMarkResume(button);
+    const idx = Number(button.dataset.idx);
+    if (!Number.isInteger(idx) || idx < 0) return;
+    // Serialize rapid previous/next clicks so the last selected section wins.
+    mbPositionQueue = mbPositionQueue.then(() => fetch(mbPositionUrl, {
+      method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: {'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':mbPositionCsrf},
+      body: JSON.stringify({idx: idx})
+    })).then(response => {
+      if (!response.ok || response.redirected) throw new Error('HTTP ' + response.status);
+    }).catch(error => console.warn('Unable to save reading position:', error));
+  }
+  @endif
+
   function mbAdjacentToc(delta) {
     const entries = mbTocEntries();
     const index = entries.indexOf(mbActiveTocButton);
@@ -246,6 +335,9 @@ a.badge.badge-olive:focus {
   function goToPage(button) {
     if (mbStatusPending) return;
     mbActiveTocButton = button;
+    @if($mbRememberToc)
+    mbSaveResume(button);
+    @endif
     // Read attributes
     var idx = button.getAttribute('data-idx');
     var page  = button.getAttribute('data-page');   // single anchor page
@@ -375,6 +467,9 @@ a.badge.badge-olive:focus {
       .on('hidden.bs.modal.pdf', function () {
         mbActiveTocButton = null;
         document.getElementById('pdfIframe').src = 'about:blank'; // free resources
+        @if($mbRememberToc)
+        if (mbResumeButton) mbMarkResume(mbResumeButton, true);
+        @endif
       });
     // Switching entries loads only the new PDF range, keeping the modal open.
     if ($readerModal.hasClass('show')) {
@@ -485,23 +580,63 @@ a.badge.badge-olive:focus {
 </script>
 
 <script>
-  // this is to reopne the full screen section reading window after changing the section reading status
-    window.addEventListener("load", function() {
-        // Parse URL params
-        let params = new URLSearchParams(window.location.search);
-        let idx = params.get("idx");
-
-        if (idx) {
-            // Find button with that idx
-            let btn = Array.from(document.querySelectorAll('#tocAccordion button[onclick="goToPage(this)"]')).find(b => b.getAttribute('data-idx') === idx);
-            if (btn) {
-                goToPage(btn);  // or btn.click()
-            }
-
-            // Optionally clear the param (so reload again won't repeat)
-            // history.replaceState(null, "", window.location.pathname);
-        }
+  // Restore the ToC as soon as the document is ready, independently of slow
+  // cover images, external fonts, or other resources. Explicit idx links still
+  // open the reader, while ordinary returns only scroll to the saved row.
+  (function () {
+    let userInteracted = false;
+    let resumeTarget = null;
+    let initialized = false;
+    const afterLayout = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
+    const markInteraction = () => { userInteracted = true; };
+    ['pointerdown', 'touchstart', 'wheel', 'keydown'].forEach(type => {
+      window.addEventListener(type, markInteraction, {once: true, passive: true});
     });
+
+    function restore() {
+      if (initialized) return;
+      initialized = true;
+      const explicitIdx = new URLSearchParams(window.location.search).get('idx');
+      if (explicitIdx !== null) {
+        const button = mbTocEntries().find(b => b.dataset.idx === explicitIdx);
+        if (button) { goToPage(button); return; }
+      }
+
+      @if($mbRememberToc)
+      const savedIdx = @json($mbResumeIdx);
+      if (savedIdx === null || userInteracted) return;
+      resumeTarget = mbTocEntries().find(b => b.dataset.idx === String(savedIdx)) || null;
+      if (resumeTarget) {
+        afterLayout(() => {
+          if (!userInteracted && !mbActiveTocButton) mbMarkResume(resumeTarget, true);
+        });
+      }
+      @endif
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', restore, {once: true});
+    } else {
+      restore();
+    }
+
+    @if($mbRememberToc)
+    // Re-align after late-loading assets or browser scroll restoration, without
+    // overriding intentional scrolling or opening the PDF/bilingual modal.
+    window.addEventListener('pageshow', event => {
+      if (event.persisted || !resumeTarget) return;
+      afterLayout(() => {
+        if (!userInteracted && !mbActiveTocButton && resumeTarget) {
+          const row = resumeTarget.closest('.list-group-item, .card-header');
+          const rect = row && row.getBoundingClientRect();
+          if (rect && (rect.top < 0 || rect.bottom > window.innerHeight)) {
+            mbMarkResume(resumeTarget, true);
+          }
+        }
+      });
+    });
+    @endif
+  })();
 </script>
 
 <script>
@@ -1016,29 +1151,6 @@ a.badge.badge-olive:focus {
                 </div>
             </div>
 
-            @if($isEresource)                
-                <div class="form-group row">
-                    <label for="e-Resources" class="col-md-3 col-form-label text-md-right font-weight-bold">
-                        {{ __('e-Resources') }}                               
-                    </label>
-                    @if(Auth::check() || $book->e_res_af_login_yn!='Y') 
-                    <div class="col-md-9">
-                        <?PHP 
-                            echo show_list_old_files($book,$perm,$book->rid);                                
-                        ?>
-                        <ol id='fileList'></ol>                               
-                                                    
-                    </div>
-                    @elseif($book->e_resource_yn=='Y' && $book->e_res_af_login_yn=='Y')
-                        <div class="col-md-9">
-                        <span style='color:magenta;'>
-                            {{__("Log in required")}}
-                        </span>
-                        </div>
-                    @endif
-                </div>
-            @endif
-
             <!-- ToC Display: Accordion -->
             <?php
                 $userToC = !empty($tocOrigin) ? true : false; // whether ToC data exists from user's reading history
@@ -1067,9 +1179,9 @@ a.badge.badge-olive:focus {
                             $chapters = [];
                             $current = null;
 
-                            foreach ($toc as $item) {
+                            foreach ($toc as $tocKey => $item) {
                                 $item = [
-                                    'idx' => $item['idx'] ?? 0,
+                                    'idx' => $item['idx'] ?? $tocKey,
                                     'title' => $item['title'] ?? 'Untitled',
                                     'page'  => $item['page'] ?? ($item['start'] ?? null),   // legacy single page
                                     'start' => $item['start'] ?? ($item['page'] ?? null),
@@ -1209,7 +1321,7 @@ a.badge.badge-olive:focus {
                                                 data-idx="{{ $ch['idx'] }}"
                                                 data-toggle="collapse"
                                                 data-target="#{{ $collapseId }}" 
-                                                aria-expanded="false" 
+                                                aria-expanded="true" 
                                                 aria-controls="{{ $collapseId }}"
                                                 data-start="{{ $startPage }}"
                                                 data-end="{{ $endPage }}"
@@ -1285,7 +1397,7 @@ a.badge.badge-olive:focus {
                                 
                                 {{-- Only render collapsible body if children exist --}}
                                 @if($hasChildren)
-                                  <div id="{{ $collapseId }}" class="collapse" aria-labelledby="{{ $headingId }}" data-parent="#tocAccordion">
+                                  <div id="{{ $collapseId }}" class="collapse show" aria-labelledby="{{ $headingId }}">
                                     <div class="card-body p-0">
                                         <ul class="list-group list-group-flush">
                                         @foreach($ch['children'] as $child)
@@ -1349,16 +1461,7 @@ a.badge.badge-olive:focus {
 
                         </div>
                     </div>
-                    <script>
-                        $(document).ready(function () {
-                            @if(true || $historyTocMode)
-                                // Expand all accordion panels
-                                $('#tocAccordion .collapse').each(function () {
-                                    $(this).collapse('show');
-                                });
-                            @endif
-                        });
-                    </script>
+
                 </div>
 
                 @elseif(!empty($book->auto_toc))
@@ -1384,6 +1487,30 @@ a.badge.badge-olive:focus {
             @endif
             <!-- End ToC Display: Accordion -->                          
 
+            @if($isEresource)                
+                <div class="form-group row">
+                    <label for="e-Resources" class="col-md-3 col-form-label text-md-right font-weight-bold">
+                        {{ __('e-Resources') }}                               
+                    </label>
+                    @if(Auth::check() || $book->e_res_af_login_yn!='Y') 
+                    <div class="col-md-9">
+                        <?PHP 
+                            echo show_list_old_files($book,$perm,$book->rid);                                
+                        ?>
+                        <ol id='fileList'></ol>                               
+                                                    
+                    </div>
+                    @elseif($book->e_resource_yn=='Y' && $book->e_res_af_login_yn=='Y')
+                        <div class="col-md-9">
+                        <span style='color:magenta;'>
+                            {{__("Log in required")}}
+                        </span>
+                        </div>
+                    @endif
+                </div>
+            @endif
+
+
                 <div class="form-group row">
                     <label for="desc" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Description") }}</label>
 
@@ -1405,6 +1532,11 @@ a.badge.badge-olive:focus {
         </div>
     </div>
   </form>
+
+<style>
+    #tocAccordion .mb-resume-row { background-color: #e8f4ff; box-shadow: inset 3px 0 #2581c4; }
+    #tocAccordion .mb-resume-badge { white-space: nowrap; font-size: .75rem; }
+</style>
 
 <!-- AI Assistant Modal -->
 <style>
