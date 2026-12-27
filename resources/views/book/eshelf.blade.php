@@ -38,6 +38,23 @@
 
     $search_word_arr=array();
     $operation=null;
+
+    $currentUser = Auth::user();
+    $isBookAdmin = $currentUser && $currentUser->isAdmin();
+    // One history query for the entire visible page, scoped to the logged-in user.
+    $showReadingStatus = $currentUser && !$isBookAdmin;
+    $readingStatusByBook = collect();
+    if ($showReadingStatus && isset($books)) {
+        $visibleBookIds = collect($books->items())->pluck('id')->all();
+        if ($visibleBookIds) {
+            $readingStatusByBook = \App\Models\ReadingHistory::where('inst', session('lib_inst'))
+                ->where('user_id', $currentUser->id)
+                ->whereIn('book_id', $visibleBookIds)
+                ->orderByDesc('id')
+                ->get(['id', 'book_id', 'status', 'historyData'])
+                ->unique('book_id')->keyBy('book_id');
+        }
+    }
 ?>
 
 <div class="eshelf-container">
@@ -152,7 +169,7 @@
                                     </td>
                                     
                                     <td class="title-cell">
-                                        <a href="{{config('app.url','/wlibrary')}}/book/{{$b->id}}" class="book-title-link">
+                                        <a href="{{ route('book.show', ['book' => $b->id, 'from_list' => 1]) }}" class="book-title-link">
                                             <?
                                             if(isset($search_target) && $search_target=='i_title')
                                                 echo \wlibrary\code\highlight($b->title,$search_word_arr);
@@ -161,6 +178,48 @@
                                             else echo $b->title;
                                             ?>
                                         </a>
+                                        @if($showReadingStatus && $b->canReadEresource())
+                                            @php
+                                                $personalHistory = $readingStatusByBook->get($b->id);
+                                                $overallStatus = $personalHistory->status ?? 'none';
+                                                $sections = $personalHistory->historyData ?? [];
+                                                if (is_string($sections)) $sections = json_decode($sections, true) ?: [];
+                                                $totalSections = $doneSections = $activeSections = 0;
+                                                foreach (is_array($sections) ? $sections : [] as $section) {
+                                                    if (!is_array($section)) continue;
+                                                    $start = (int) ($section['start'] ?? $section['page'] ?? 0);
+                                                    $end = (int) ($section['end'] ?? $section['page'] ?? $start);
+                                                    if ($start < 1 || $end < $start) continue;
+                                                    $totalSections++;
+                                                    if (($section['status'] ?? '') === 'completed') $doneSections++;
+                                                    elseif (($section['status'] ?? '') === 'in_progress') $activeSections++;
+                                                }
+                                                if ($overallStatus === 'completed') {
+                                                    $readingLabel = __('Finished');
+                                                    $readingClass = 'badge-success';
+                                                } elseif ($overallStatus === 'suspended') {
+                                                    $readingLabel = __('Paused');
+                                                    $readingClass = 'badge-secondary';
+                                                } elseif ($overallStatus === 'in_progress' || $doneSections || $activeSections) {
+                                                    $readingLabel = __('In Progress');
+                                                    $readingClass = 'badge-warning';
+                                                } else {
+                                                    $readingLabel = __('Not started');
+                                                    $readingClass = 'badge-light text-muted';
+                                                }
+                                            @endphp
+                                            <div class="mt-1 mb-book-reading-status">
+                                                <span class="badge {{ $readingClass }}">{{ $readingLabel }}</span>
+                                                @if($totalSections > 0 && ($doneSections > 0 || $activeSections > 0 || $overallStatus !== 'none'))
+                                                    <small class="text-muted d-block">
+                                                        {{ $doneSections }}/{{ $totalSections }} {{ __('Sections completed') }}
+                                                        @if($activeSections > 0)
+                                                            · {{ $activeSections }} {{ __('Reading..') }}
+                                                        @endif
+                                                    </small>
+                                                @endif
+                                            </div>
+                                        @endif
                                     </td>                        
                                     
                                     <td class="author-cell">                       
