@@ -685,7 +685,15 @@
                                                 const flat = await flattenOutline(pdf, outline);
                                                 const withRanges = finalizeRanges(flat, pdf.numPages);
 
-                                                if (withRanges.length) {
+                                                // A PDF outline can exist without usable page destinations.
+                                                // In that case, generate navigable reading sections as a fallback.
+                                                const hasUsableOutline = withRanges.some(section =>
+                                                    Number.isInteger(section.start) && section.start >= 1 &&
+                                                    section.start <= pdf.numPages &&
+                                                    Number.isInteger(section.end) && section.end >= section.start
+                                                );
+
+                                                if (hasUsableOutline) {
                                                     document.getElementById('toc').value = withRanges.map((x, i) => {
                                                         const indent = '  '.repeat(Math.max(0, x.level - 1));
                                                         let suffix = '';
@@ -698,10 +706,32 @@
                                                     }).join('\n');
                                                     document.getElementById('auto_toc').value = JSON.stringify(withRanges);
                                                 } else {
-                                                    let defaultToC = [{ title: "One", page: 1, start: 1, end: pdf.numPages, level: 1 }];
-                                                    document.getElementById('auto_toc').value = JSON.stringify(defaultToC);
-                                                    document.getElementById('toc').value = "1. One (pp. 1–" + pdf.numPages + ")";
-                                                    alert("{{ __('No ToC found!') }}");
+                                                    // No usable embedded ToC:
+                                                    // 1–9 pages: a reading section for every page.
+                                                    // 10+ pages: a reading section for every two pages.
+                                                    const pagesPerSection = pdf.numPages < 10 ? 1 : 2;
+                                                    const defaultToC = [];
+                                                    for (let start = 1; start <= pdf.numPages; start += pagesPerSection) {
+                                                        const end = Math.min(start + pagesPerSection - 1, pdf.numPages);
+                                                        const title = start === end ? `Page ${start}` : `Pages ${start}–${end}`;
+                                                        defaultToC.push({
+                                                            idx: defaultToC.length,
+                                                            title,
+                                                            page: start,
+                                                            start,
+                                                            end,
+                                                            level: 1
+                                                        });
+                                                    }
+                                                    document.getElementById('auto_toc').value = JSON.stringify(defaultToC, null, 2);
+                                                    document.getElementById('toc').value = defaultToC.map((section, i) => {
+                                                        const suffix = section.start === section.end
+                                                            ? `(p.${section.start})`
+                                                            : `(pp.${section.start}–${section.end})`;
+                                                        return `${i + 1}. ${section.title} ${suffix}`;
+                                                    }).join('\n');
+                                                    alert("{{ __('No ToC found!') }}" + '\n' +
+                                                        `Generated ${defaultToC.length} reading sections.`);
                                                 }
 
                                                 // ----- (2) Get PDF metadata -----
