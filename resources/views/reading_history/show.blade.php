@@ -1226,6 +1226,25 @@ a.badge.badge-olive:focus {
                                 }
                             }
                             if ($current) $chapters[] = $current;
+
+                            // Initially open only the chapter containing the selected
+                            // ToC row. With no reading history, keep every chapter closed.
+                            // Explicit idx links take priority over the saved bookmark.
+                            $mbInitialChapter = null;
+                            $mbExplicitIdx = request()->query('idx');
+                            foreach ([$mbExplicitIdx, $mbResumeIdx] as $mbCandidateIdx) {
+                                if (!is_string($mbCandidateIdx) && !is_int($mbCandidateIdx)) continue;
+                                foreach ($chapters as $mbChapterKey => $mbChapter) {
+                                    foreach (array_merge([$mbChapter], $mbChapter['children']) as $mbEntry) {
+                                        if ((string) ($mbEntry['idx'] ?? '') !== (string) $mbCandidateIdx) continue;
+                                        $mbEntryStart = (int) ($mbEntry['start'] ?? $mbEntry['page'] ?? 0);
+                                        $mbEntryEnd = (int) ($mbEntry['end'] ?? $mbEntry['page'] ?? $mbEntryStart);
+                                        if ($mbEntryStart < 1 || $mbEntryEnd < $mbEntryStart) continue;
+                                        $mbInitialChapter = $mbChapterKey;
+                                        break 3;
+                                    }
+                                }
+                            }
                             @endphp
                         </div> <!-- end of accordion -->
                         
@@ -1309,6 +1328,7 @@ a.badge.badge-olive:focus {
                                     $start_time  = $ch['start_time'] ?? '';
                                     $end_time    = $ch['end_time'] ?? '';
                                     $hasChildren = !empty($ch['children']);
+                                    $mbChapterExpanded = $hasChildren && $mbInitialChapter === $idx;
                                     $summary = !empty($ch['summary']);
                                 @endphp
 
@@ -1317,11 +1337,11 @@ a.badge.badge-olive:focus {
                                     <h5 class="mb-0 d-flex align-items-center justify-content-between">                      
                                         {{-- If chapter has children, make title clickable to expand --}}
                                         @if($hasChildren)
-                                            <button class="btn btn-link" type="button"  
+                                            <button class="btn btn-link{{ $mbChapterExpanded ? '' : ' collapsed' }}" type="button"  
                                                 data-idx="{{ $ch['idx'] }}"
                                                 data-toggle="collapse"
                                                 data-target="#{{ $collapseId }}" 
-                                                aria-expanded="true" 
+                                                aria-expanded="{{ $mbChapterExpanded ? 'true' : 'false' }}" 
                                                 aria-controls="{{ $collapseId }}"
                                                 data-start="{{ $startPage }}"
                                                 data-end="{{ $endPage }}"
@@ -1397,7 +1417,7 @@ a.badge.badge-olive:focus {
                                 
                                 {{-- Only render collapsible body if children exist --}}
                                 @if($hasChildren)
-                                  <div id="{{ $collapseId }}" class="collapse show" aria-labelledby="{{ $headingId }}">
+                                  <div id="{{ $collapseId }}" class="collapse{{ $mbChapterExpanded ? ' show' : '' }}" aria-labelledby="{{ $headingId }}">
                                     <div class="card-body p-0">
                                         <ul class="list-group list-group-flush">
                                         @foreach($ch['children'] as $child)
