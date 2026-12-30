@@ -183,7 +183,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
           ? (@json(__('Page')) + ' ' + data.start)
           : (@json(__('Pages')) + ' ' + data.start + '–' + data.end);
 
-        // Preserve the original AI Assistant button (summary + five T/F questions).
+        // Preserve the AI Assistant button (Basic / Advanced notes and quiz).
         const aiIcon = document.createElement('img');
         aiIcon.src = @json($readerAiIconUrl);
         aiIcon.className = 'zoom img-icon-pointer ml-2';
@@ -1306,19 +1306,27 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                 class="btn btn-warning rounded-circle" 
                 style="font-size: 1rem; padding: 0.25rem 0.5rem;" 
                 data-dismiss="modal" 
-                aria-label="Close">
+                aria-label="{{ __('Close') }}">
         {{ __("Close") }}
         </button>
       </div>
 
-      <div class="modal-body" id="aiModalBody">
-        <p class="text-muted">Loading description...</p>
+      <div class="border-bottom bg-light px-3 py-2 d-flex flex-wrap align-items-center" style="gap: 10px;">
+        <label for="aiAssistantMode" class="mb-0 font-weight-bold">{{ __('Mode') }}</label>
+        <select id="aiAssistantMode" class="form-control form-control-sm" style="width: auto; min-width: 190px;">
+          <option value="basic" selected>{{ __('Basic Mode') }} ({{ __(':count questions', ['count' => 5]) }})</option>
+          <option value="advanced">{{ __('Advanced Mode') }} ({{ __(':count questions', ['count' => 10]) }})</option>
+        </select>
+      </div>
+
+      <div class="modal-body" id="aiModalBody" aria-live="polite">
+        <p class="text-muted">{{ __('Loading AI explanation...') }}</p>
       </div>
 
       <!-- ✅ Centered Refresh Button -->
       <div class="modal-footer d-flex justify-content-center">
         <button id="refreshAiBtn" class="btn btn-sm btn-outline-primary">
-          ↻ {{_("Refresh") }}
+          ↻ {{ __("Refresh") }}
         </button>
         <button id="saveAiBtn" class="btn btn-sm btn-success" style="margin-left:10px;" disabled>
             💾 {{__("Save")}}
@@ -1333,125 +1341,174 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 </div>
 
 <script>
-    // AI Assistant. Escape model output before embedding it in an HTML template.
+    // AI Assistant: separate in-page cache by page range AND mode.
+    const aiAssistantCache = new Map();
+    let aiAssistantRequest = null;
+    let aiAssistantGeneration = 0;
+    let aiAssistantQuestions = [];
+
     function escapeAIText(value) {
         return $('<div>').text(String(value ?? '')).html();
     }
 
-    $('#aiModal').on('show.bs.modal', function (event) {
-        let trigger = $(event.relatedTarget);
-        let $body   = $('#aiModalBody');
+    function cancelAiAssistantRequest() {
+        aiAssistantGeneration++;
+        if (aiAssistantRequest) {
+            aiAssistantRequest.abort();
+            aiAssistantRequest = null;
+        }
+    }
 
-        // Get start & end from trigger
-        let start   = trigger.data('start');
-        let end     = trigger.data('end');
+    function renderAiAssistant(meta, mode) {
+        const expected = mode === 'advanced' ? 10 : 5;
+        if (!meta || !meta.explanation || !Array.isArray(meta.questions)
+            || meta.questions.length !== expected
+            || !meta.questions.every(q => q && typeof q.q === 'string' && typeof q.answer === 'boolean')) {
+            $('#aiModalBody').html("<p class='text-danger'>" + escapeAIText(@json(__('AI returned incomplete notes. Please refresh and try again.'))) + "</p>");
+            return false;
+        }
 
-        // Store them in modal for reuse
-        $(this).data('start', start);
-        $(this).data('end', end);
+        let explanation = `
+            <div class="p-3">
+                <h5 class="mb-3"><i class="fas fa-robot text-primary mr-2"></i>${escapeAIText(@json(__('AI explanation')))}</h5>
+                <div class="border rounded p-3 bg-light mb-4">
+                    <p style="white-space: pre-wrap;" class="mb-0">${escapeAIText(meta.explanation)}</p>
+                </div>
+            </div>`;
+        let questionsHtml = `<h5>${escapeAIText(@json(__('True/False Questions')))} (${expected})</h5><ol>`;
+        meta.questions.forEach((q, i) => {
+            questionsHtml += `
+                <li class="mb-3">
+                    <span>${escapeAIText(q.q)}</span><br>
+                    <button type="button" class="btn btn-sm btn-outline-success mr-2" onclick="checkAnswer(${i}, true)">${escapeAIText(@json(__('True')))}</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="checkAnswer(${i}, false)">${escapeAIText(@json(__('False')))}</button>
+                    <div id="answerBox-${i}" class="mt-2" style="display:none;" role="status"></div>
+                </li>`;
+        });
+        $('#aiModalBody').html(explanation + questionsHtml + "</ol>");
+        aiAssistantQuestions = meta.questions;
+        window.correctAnswers = meta.questions.map(q => q.answer);
+        $('#saveAiBtn').prop('disabled', false);
+        return true;
+    }
 
-        // AI results are specific to the selected page range.
-        // Previously a cached result from the first section could appear elsewhere.
-        if ($body.data('loadedKey') === `${start}:${end}`) return;
+    function fetchAiData(forceRefresh = false) {
+        const $modal = $('#aiModal');
+        const $body = $('#aiModalBody');
+        const start = $modal.data('start');
+        const end = $modal.data('end');
+        const mode = $('#aiAssistantMode').val() === 'advanced' ? 'advanced' : 'basic';
+        const key = `${start}:${end}:${mode}`;
 
-        $body.html("<p class='text-muted'>Fetching {{__("AI explanation")}}...</p>");
+        cancelAiAssistantRequest();
+        const generation = aiAssistantGeneration;
+        aiAssistantQuestions = [];
+        window.correctAnswers = [];
+        $('#saveAiBtn').prop('disabled', true);
+        $('#refreshAiBtn').prop('disabled', false);
 
-        fetchAiData(start, end, $body);
-        console.log("A:",start,end);
-    });
+        if (!Number.isInteger(Number(start)) || !Number.isInteger(Number(end)) || Number(start) < 1 || Number(end) < Number(start)) {
+            $body.html("<p class='text-danger'>" + escapeAIText(@json(__('Invalid page range.'))) + "</p>");
+            return;
+        }
+        if (forceRefresh) aiAssistantCache.delete(key);
+        if (aiAssistantCache.has(key) && renderAiAssistant(aiAssistantCache.get(key), mode)) return;
 
-    function fetchAiData(start, end, $body) {
-        $.ajax({
+        $('#refreshAiBtn').prop('disabled', true);
+        $body.html(`<div class="text-center text-muted py-4" role="status">
+            <span class="spinner-border spinner-border-sm mr-2" aria-hidden="true"></span>
+            ${escapeAIText(mode === 'advanced' ? @json(__('Generating detailed AI explanation and 10 questions...')) : @json(__('Generating AI explanation and 5 questions...')))}
+        </div>`);
+
+        aiAssistantRequest = $.ajax({
             url: "{{ route('reading_history.section_ai', $book->id) }}",
             type: 'POST',
+            timeout: mode === 'advanced' ? 135000 : 105000,
             data: {
                 _token: '{{ csrf_token() }}',
                 start_page: start,
-                end_page: end
+                end_page: end,
+                mode: mode
             },
             success: function(response) {
-                if (response.meta_data && response.meta_data.explanation) {
-                    let explanation = `
-                        <div class='p-3'>
-                            <h5 class='mb-3'>
-                                <i class='fas fa-robot text-primary mr-2'></i>{{__("AI explanation")}}
-                            </h5>
-                            <div class='border rounded p-3 bg-light mb-4'>
-                                <p style='white-space: pre-wrap;'>${escapeAIText(response.meta_data.explanation)}</p>
-                            </div>
-                        </div>
-                    `;
-
-                    let questionsHtml = "<h5>{{__("True/False Questions")}}</h5><ol>";
-                    (Array.isArray(response.meta_data.questions) ? response.meta_data.questions : []).forEach((q, i) => {
-                        questionsHtml += `
-                            <li class="mb-3">
-                                <span>${escapeAIText(q.q)}</span><br>
-                                <button class="btn btn-sm btn-outline-success mr-2" onclick="checkAnswer(${i}, true)">{{__("True")}}</button>
-                                <button class="btn btn-sm btn-outline-danger" onclick="checkAnswer(${i}, false)">{{__("False")}}</button>
-                                <div id="answerBox-${i}" class="mt-2" style="display:none;"></div>
-                            </li>
-                        `;
-                    });
-                    questionsHtml += "</ol>";
-
-                    $body.html(explanation + questionsHtml);
-
-                    // Save correct answers
-                    window.correctAnswers = (Array.isArray(response.meta_data.questions) ? response.meta_data.questions : []).map(q => q.answer);
-
-                    // Enable Save button
-                    $('#saveAiBtn').prop('disabled', false);
-
-                    // Mark as loaded
-                    $body.data('loadedKey', `${start}:${end}`);
-                } else {
-                    $body.html("<p class='text-danger'>No explanation found.</p>");
-                    $('#saveAiBtn').prop('disabled', true);
+                if (generation !== aiAssistantGeneration) return;
+                if (!response || response.mode !== mode) {
+                    $body.html("<p class='text-danger'>" + escapeAIText(@json(__('Unable to load the selected AI mode. Please refresh.'))) + "</p>");
+                    return;
+                }
+                if (renderAiAssistant(response.meta_data, mode)) {
+                    if (aiAssistantCache.size >= 12) {
+                        aiAssistantCache.delete(aiAssistantCache.keys().next().value);
+                    }
+                    aiAssistantCache.set(key, response.meta_data);
                 }
             },
-            error: function(xhr) {
-                if (xhr.status === 404) {
-                    $body.html("<p class='text-danger'>PDF Text is not available :(</p>");
-                } else {
-                    $body.html("<p class='text-danger'>Failed to load AI description.</p>");
-                }
-                $('#saveAiBtn').prop('disabled', true);
+            error: function(xhr, status) {
+                if (generation !== aiAssistantGeneration || status === 'abort') return;
+                const errors = {
+                    ai_source_missing: @json(__('PDF Text is not available.')),
+                    ai_configuration: @json(__('AI service configuration error. Please contact the administrator.')),
+                    ai_model_unavailable: @json(__('The selected AI model is unavailable. Please contact the administrator.')),
+                    ai_rate_limit: @json(__('AI request limit reached. Please try again later.')),
+                    ai_quota: @json(__('AI service quota exhausted. Please contact the administrator.')),
+                    ai_invalid_request: @json(__('AI service rejected the request. Please contact the administrator.')),
+                    ai_connection: @json(__('AI connection failed or timed out. Please try again.')),
+                    ai_incomplete: @json(__('AI returned incomplete notes. Please refresh and try again.')),
+                    ai_refused: @json(__('AI could not generate notes for this passage.')),
+                    ai_unavailable: @json(__('AI service is temporarily unavailable. Please try again later.'))
+                };
+                const code = xhr.responseJSON?.error_code;
+                const message = (Object.prototype.hasOwnProperty.call(errors, code) ? errors[code] : null)
+                    || (status === 'timeout' ? @json(__('AI request timed out. Please refresh and try again.'))
+                    : xhr.status === 404 ? @json(__('PDF Text is not available.'))
+                    : xhr.status === 403 ? @json(__('You do not have permission to read this resource.'))
+                    : xhr.status === 422 ? @json(__('Invalid page range or AI mode.'))
+                    : xhr.status === 429 ? errors.ai_rate_limit
+                    : xhr.status === 503 || xhr.status === 502 ? errors.ai_unavailable
+                    : xhr.status === 504 ? errors.ai_connection
+                    : @json(__('Failed to load AI explanation. Please refresh and try again.')));
+                $body.empty().append($('<p class="text-danger">').text(message));
+            },
+            complete: function() {
+                if (generation !== aiAssistantGeneration) return;
+                aiAssistantRequest = null;
+                $('#refreshAiBtn').prop('disabled', false);
             }
         });
     }
 
-    $('#refreshAiBtn').on('click', function() {
-        let $modal = $('#aiModal');
-        let $body  = $('#aiModalBody');
-
-        // Reset loaded flag
-        $body.removeData('loadedKey');
-
-        // Get saved start/end from modal
-        let start = $modal.data('start');
-        let end   = $modal.data('end');
-        console.log("B:",start,end);
-        // Reload content
-        $body.html("<p class='text-muted'>Refreshing {{__("AI explanation")}}...</p>");
-        fetchAiData(start, end, $body);
+    $('#aiModal').on('show.bs.modal', function(event) {
+        const trigger = $(event.relatedTarget);
+        $(this).data('start', trigger.data('start'));
+        $(this).data('end', trigger.data('end'));
+        $('#aiAssistantMode').val('basic');
+        fetchAiData();
+    }).on('hidden.bs.modal', function() {
+        cancelAiAssistantRequest();
     });
 
+    $('#aiAssistantMode').on('change', function() {
+        fetchAiData();
+    });
+
+    $('#refreshAiBtn').on('click', function() {
+        fetchAiData(true);
+    });
 
     function checkAnswer(index, choice) {
-        let correct = window.correctAnswers[index];
-        let box = document.getElementById(`answerBox-${index}`);
-
-        if (choice === correct) {
+        const question = aiAssistantQuestions[index];
+        const box = document.getElementById(`answerBox-${index}`);
+        if (!question || !box) return;
+        if (choice === question.answer) {
             box.className = "alert alert-success mt-2 p-2";
-            box.innerText = "✅ Correct!";
+            box.innerText = "✅ " + @json(__('Correct!')) + (question.rationale ? "\n" + question.rationale : "");
         } else {
             box.className = "alert alert-danger mt-2 p-2";
-            box.innerText = "❌ Incorrect. Try again.";
+            box.innerText = "❌ " + @json(__('Incorrect. Try again.'));
         }
         box.style.display = "block";
+        box.style.whiteSpace = "pre-wrap";
     }
-
 </script>
 
 <!-- Full-screen bilingual reader overlay (inside the SAME browser tab).
