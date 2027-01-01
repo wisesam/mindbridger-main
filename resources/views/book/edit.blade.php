@@ -790,28 +790,55 @@
                                             btn.innerHTML = "{{__('Generating…')}}";
 
                                             try {
-                                                // Grab pdf_text from hidden input
-                                                const pdfText = document.getElementById('pdf_text').value;
+                                                // Send a bounded sample rather than uploading the entire book
+                                                // again. The full PDF text remains in the form for Save.
+                                                let pages;
+                                                try {
+                                                    pages = JSON.parse(document.getElementById('pdf_text').value);
+                                                } catch (_) {
+                                                    throw new Error('Invalid PDF text JSON. Extract the PDF text first.');
+                                                }
+                                                if (!Array.isArray(pages)) throw new Error('Extract the PDF text first.');
+                                                const sample = [];
+                                                let remaining = 24000;
+                                                for (const page of pages) {
+                                                    if (!page || typeof page.text !== 'string' || !page.text.trim()) continue;
+                                                    const text = page.text.trim().slice(0, remaining);
+                                                    sample.push({page: page.page, text});
+                                                    remaining -= text.length;
+                                                    if (sample.length >= 10 || remaining <= 0) break;
+                                                }
+                                                if (!sample.length) throw new Error('No readable PDF text found. Extract text or use OCR first.');
                                                 const res = await fetch(url, {
                                                     method: 'POST',
-                                                    headers: { 
+                                                    credentials: 'same-origin',
+                                                    headers: {
                                                         'Accept': 'application/json',
                                                         'Content-Type': 'application/json',
                                                         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
                                                     },
-                                                    body: JSON.stringify({ pdf_text: pdfText })
+                                                    body: JSON.stringify({ pdf_text: sample })
                                                 });
 
-                                                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-                                                const data = await res.json();
+                                                // Read the controller's diagnostic instead of discarding it.
+                                                // Laravel may return HTML for a proxy/PHP error, so guard JSON parsing.
+                                                let data = null;
+                                                try { data = await res.json(); } catch (_) {}
+                                                if (!res.ok) {
+                                                    const detail = data && (data.error || data.message);
+                                                    throw new Error(typeof detail === 'string' ? detail : 'HTTP ' + res.status + ' — check storage/logs/laravel.log');
+                                                }
+                                                if (!data) throw new Error('Invalid response from the metadata server.');
 
                                                 if (data.meta_data) {
-                                                    document.getElementById('meta_info').value = JSON.stringify(data.meta_data ?? {}, null, 2);
+                                                    const metaField = document.getElementById('meta_info');
+                                                    metaField.value = JSON.stringify(data.meta_data ?? {}, null, 2);
+                                                    metaField.dispatchEvent(new Event('input', {bubbles:true}));
                                                 } else {
                                                     alert("{{__('No Meta Info found!')}}");
                                                 }
                                             } catch (e) {
+                                                console.error('Book metadata generation:', e);
                                                 alert('{{__("Failed to generate Auto Meta Info")}}: ' + e.message);
                                             } finally {
                                                 btn.disabled = false;

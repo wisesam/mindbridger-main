@@ -259,21 +259,50 @@ a.badge.badge-olive:focus {
     document.querySelectorAll('#tocAccordion .mb-resume-row').forEach(row => row.classList.remove('mb-resume-row'));
     document.querySelectorAll('#tocAccordion .mb-resume-badge').forEach(badge => badge.remove());
     mbResumeButton = button;
-    const row = button.closest('.list-group-item, .card-header');
+    const row = button.closest('.mb-toc-row');
     if (!row) return;
     row.classList.add('mb-resume-row');
     const badge = document.createElement('span');
     badge.className = 'badge badge-info ml-1 mb-resume-badge';
     badge.textContent = @json(__('Last opened'));
-    const label = row.matches('.card-header') ? row.querySelector('h5').firstElementChild : row.firstElementChild;
+    const label = row.querySelector('.mb-toc-label');
     if (label) label.appendChild(badge);
     if (scroll) {
-      const collapse = row.closest('.collapse');
-      if (collapse && !collapse.classList.contains('show')) {
-        $(collapse).one('shown.bs.collapse', () => row.scrollIntoView({block:'center'})).collapse('show');
-      } else {
-        row.scrollIntoView({block:'center'});
+      // Open every ancestor from outermost to innermost before scrolling.
+      // This also works if Previous/Next moves across hidden nested branches.
+      const panels = [];
+      const tocRoot = document.getElementById('tocAccordion');
+      for (let parent = row.parentElement; parent && parent !== tocRoot; parent = parent.parentElement) {
+        if (parent.classList.contains('collapse') || parent.classList.contains('collapsing')) panels.unshift(parent);
       }
+      function reveal(index) {
+        if (mbResumeButton !== button) return;
+        if (index >= panels.length) {
+          requestAnimationFrame(() => {
+            if (mbResumeButton === button) row.scrollIntoView({block:'center'});
+          });
+          return;
+        }
+        const panel = panels[index];
+        if (panel.classList.contains('show')) { reveal(index + 1); return; }
+        const $panel = $(panel);
+        if (panel.classList.contains('collapsing')) {
+          const retry = event => {
+            if (event.target !== panel) return;
+            $panel.off('shown.bs.collapse hidden.bs.collapse', retry);
+            reveal(index);
+          };
+          $panel.on('shown.bs.collapse hidden.bs.collapse', retry);
+          return;
+        }
+        const onShown = event => {
+          if (event.target !== panel) return;
+          $panel.off('shown.bs.collapse', onShown);
+          reveal(index + 1);
+        };
+        $panel.on('shown.bs.collapse', onShown).collapse('show');
+      }
+      reveal(0);
     }
   }
 
@@ -627,7 +656,7 @@ a.badge.badge-olive:focus {
       if (event.persisted || !resumeTarget) return;
       afterLayout(() => {
         if (!userInteracted && !mbActiveTocButton && resumeTarget) {
-          const row = resumeTarget.closest('.list-group-item, .card-header');
+          const row = resumeTarget.closest('.mb-toc-row');
           const rect = row && row.getBoundingClientRect();
           if (rect && (rect.top < 0 || rect.bottom > window.innerHeight)) {
             mbMarkResume(resumeTarget, true);
@@ -1168,85 +1197,7 @@ a.badge.badge-olive:focus {
                     </label>
 
                     <div class="col-md-9">
-                        <div class="accordion">
-                            @php
-                            // Get ToC from old input or model
-                                $tocJson = $theToC ?? [];
 
-                            $toc = is_array($tocJson) ? $tocJson : json_decode($tocJson, true) ?? [];
-
-                            // Group: level 1 = chapters; attach following items with level > 1 as children until next level 1
-                            $chapters = [];
-                            $current = null;
-
-                            foreach ($toc as $tocKey => $item) {
-                                $item = [
-                                    'idx' => $item['idx'] ?? $tocKey,
-                                    'title' => $item['title'] ?? 'Untitled',
-                                    'page'  => $item['page'] ?? ($item['start'] ?? null),   // legacy single page
-                                    'start' => $item['start'] ?? ($item['page'] ?? null),
-                                    'end'   => $item['end']   ?? ($item['page'] ?? null),
-                                    'level' => $item['level'] ?? 1,
-                                    'status' => $item['status'] ?? '',
-                                    'start_time' => $item['start_time'] ?? '',
-                                    'end_time' => $item['end_time'] ?? '',
-                                    'summary' => $item['summary'] ?? '',
-                                ];
-
-                                if ($item['level'] <= 1) {
-                                    if ($current) $chapters[] = $current;
-
-                                    $current = [
-                                        'idx' =>    $item['idx'],
-                                        'title'    => $item['title'],
-                                        'page'     => $item['page'] ?? ($item['start'] ?? null),
-                                        'start'    => $item['start'],
-                                        'end'      => $item['end'],
-                                        'status' => $item['status'] ?? '',
-                                        'start_time' => $item['start_time'] ?? '',
-                                        'end_time' => $item['end_time'] ?? '',
-                                        'children' => [],
-                                        'summary' => $item['summary'] ?? '',
-                                    ];
-                                } else {
-                                    if (!$current) { // in case JSON starts with > level 1
-                                        $current = [
-                                            'idx' => $item['idx'],
-                                            'title'    => 'Chapter',
-                                            'page'     => null,
-                                            'start'    => null,
-                                            'end'      => null,
-                                            'status' => $item['status'] ?? '',
-                                            'start_time' => $item['start_time'] ?? '',
-                                            'end_time' => $item['end_time'] ?? '',
-                                            'children' => [],
-                                        ];
-                                    }
-                                    $current['children'][] = $item;
-                                }
-                            }
-                            if ($current) $chapters[] = $current;
-
-                            // Initially open only the chapter containing the selected
-                            // ToC row. With no reading history, keep every chapter closed.
-                            // Explicit idx links take priority over the saved bookmark.
-                            $mbInitialChapter = null;
-                            $mbExplicitIdx = request()->query('idx');
-                            foreach ([$mbExplicitIdx, $mbResumeIdx] as $mbCandidateIdx) {
-                                if (!is_string($mbCandidateIdx) && !is_int($mbCandidateIdx)) continue;
-                                foreach ($chapters as $mbChapterKey => $mbChapter) {
-                                    foreach (array_merge([$mbChapter], $mbChapter['children']) as $mbEntry) {
-                                        if ((string) ($mbEntry['idx'] ?? '') !== (string) $mbCandidateIdx) continue;
-                                        $mbEntryStart = (int) ($mbEntry['start'] ?? $mbEntry['page'] ?? 0);
-                                        $mbEntryEnd = (int) ($mbEntry['end'] ?? $mbEntry['page'] ?? $mbEntryStart);
-                                        if ($mbEntryStart < 1 || $mbEntryEnd < $mbEntryStart) continue;
-                                        $mbInitialChapter = $mbChapterKey;
-                                        break 3;
-                                    }
-                                }
-                            }
-                            @endphp
-                        </div> <!-- end of accordion -->
                         
                         <!-- Fullscreen Modal: For the section of book -->
                         <div class="modal fade edge-to-edge" id="fullscreenModal" tabindex="-1" role="dialog"
@@ -1317,169 +1268,11 @@ a.badge.badge-olive:focus {
                         </div>
                         <!-- End Fullscreen Modal: For the section of book -->
 
-                        <div id="tocAccordion">
-                            @foreach($chapters as $idx => $ch)
-                                @php
-                                    $collapseId = "tocCollapse{$idx}";
-                                    $headingId  = "tocHeading{$idx}";
-                                    $startPage  = $ch['start'] ?? $ch['page'];
-                                    $endPage    = $ch['end'] ?? $ch['page'];
-                                    $status    = $ch['status'] ?? '';
-                                    $start_time  = $ch['start_time'] ?? '';
-                                    $end_time    = $ch['end_time'] ?? '';
-                                    $hasChildren = !empty($ch['children']);
-                                    $mbChapterExpanded = $hasChildren && $mbInitialChapter === $idx;
-                                    $summary = !empty($ch['summary']);
-                                @endphp
-
-                                <div class="card">
-                                  <div class="card-header" id="{{ $headingId }}">
-                                    <h5 class="mb-0 d-flex align-items-center justify-content-between">                      
-                                        {{-- If chapter has children, make title clickable to expand --}}
-                                        @if($hasChildren)
-                                            <button class="btn btn-link{{ $mbChapterExpanded ? '' : ' collapsed' }}" type="button"  
-                                                data-idx="{{ $ch['idx'] }}"
-                                                data-toggle="collapse"
-                                                data-target="#{{ $collapseId }}" 
-                                                aria-expanded="{{ $mbChapterExpanded ? 'true' : 'false' }}" 
-                                                aria-controls="{{ $collapseId }}"
-                                                data-start="{{ $startPage }}"
-                                                data-end="{{ $endPage }}"
-                                                data-rf="{{ e($rfiles[0]) }}"
-                                                data-rid="{{ e($book->rid) }}"
-                                                data-status="{{ $status }}"
-                                                data-start_time="{{ $start_time }}"
-                                                data-end_time="{{ $end_time }}"
-                                                data-summary="{{ $summary }}"
-                                            >
-
-                                                <span data-mb-status-idx="{{ $ch['idx'] }}" class="badge {{ $ch['status'] === 'in_progress' ? 'badge-warning' : ($ch['status'] === 'completed' ? 'badge-success' : '') }}">{{ $ch['status'] === 'in_progress' ? __('Reading..') : ($ch['status'] === 'completed' ? __('Done :)') : '') }}</span> {{ $ch['title'] }}
-                                                <span class="badge badge-secondary ml-2">
-                                                    @if($startPage !== $endPage)
-                                                        pp. {{ $startPage }}–{{ $endPage }}
-                                                    @else
-                                                        p. {{ $startPage }}
-                                                    @endif
-                                                </span>
-                                            </button>
-                                        @else
-                                            {{-- No children: plain text title, no toggle --}}
-                                            <?php
-                                           $summaryBadge = (!empty($ch['summary']))
-                                            ? "<span class='badge badge-olive mr-1' data-toggle='tooltip' title='".__('Summary')."'>
-                                                <i class='fas fa-file-lines'></i>
-                                                <span class='sr-only'>".__('Summary')."</span>
-                                                </span>"
-                                            : "";
-
-                                            if($ch['status'] == 'in_progress') {
-                                                $badge = "<span class='badge badge-warning'>".__("Reading..")."</span>";
-                                            } else if($ch['status'] == 'completed') {
-                                                $badge = "<span class='badge badge-success'>".__("Done :)")."</span>";
-                                            } else {
-                                                $badge ="";
-                                            }
-                                            ?>
-                                            <span class="btn" style="pointer-events: none; cursor: default;">
-                                                {!! $summaryBadge !!} <span data-mb-status-idx="{{ $ch['idx'] }}" class="badge {{ $ch['status'] === 'in_progress' ? 'badge-warning' : ($ch['status'] === 'completed' ? 'badge-success' : '') }}">{{ $ch['status'] === 'in_progress' ? __('Reading..') : ($ch['status'] === 'completed' ? __('Done :)') : '') }}</span> {{ $ch['title'] }}
-                                                <span class="badge badge-secondary ml-2">
-                                                    @if($startPage !== $endPage)
-                                                        pp. {{ $startPage }}–{{ $endPage }}
-                                                    @else
-                                                        p. {{ $startPage }}
-                                                    @endif
-                                                </span>
-                                            </span>
-                                        @endif
-
-                                        {{-- Go to page button always available --}}
-                                    
-                                        @if(!is_null($ch['page']))
-                                            <button type="button"
-                                                class="btn btn-sm btn-primary ml-2"
-                                                data-idx="{{ $ch['idx'] }}"
-                                                data-start="{{ $startPage }}"
-                                                data-end="{{ $endPage }}"
-                                                data-rf="{{ e($rfiles[0]) }}"
-                                                data-rid="{{ e($book->rid) }}"
-                                                data-status="{{ $status }}"
-                                                data-start_time="{{ $start_time }}"
-                                                data-end_time="{{ $end_time }}"
-                                                data-summary="{{ $summary }}"
-                                                data-mb-toc-title="{{ $ch['title'] }}"
-                                                onclick="goToPage(this)"
-                                            >
-                                                {{ __('Go to page') }}
-                                            </button>
-                                        @endif
-                                    </h5>
-                                  </div>
-                                
-                                {{-- Only render collapsible body if children exist --}}
-                                @if($hasChildren)
-                                  <div id="{{ $collapseId }}" class="collapse{{ $mbChapterExpanded ? ' show' : '' }}" aria-labelledby="{{ $headingId }}">
-                                    <div class="card-body p-0">
-                                        <ul class="list-group list-group-flush">
-                                        @foreach($ch['children'] as $child)
-                                            @php
-                                            $cStart = $child['start'] ?? $child['page'];
-                                            $cEnd   = $child['end'] ?? $child['page'];
-
-                                            $summaryBadge = (!empty($child['summary']))
-                                                ? "<span class='badge badge-olive mr-1' data-toggle='tooltip' title='".__('Summary')."'>
-                                                    <i class='fas fa-file-lines'></i>
-                                                    <span class='sr-only'>".__('Summary')."</span>
-                                                    </span>"
-                                                : "";
-                                                
-                                            if($child['status'] == 'in_progress') {
-                                                $badge = "<span class='badge badge-warning'>".__("Reading..")."</span>";
-                                            } else if($child['status'] == 'completed') {
-                                                $badge = "<span class='badge badge-success'>".__("Done :)")."</span>";
-                                            } else $badge ="";
-                                            @endphp
-
-                                            <li class="list-group-item d-flex align-items-center justify-content-between">
-                                            <span>
-                                                @if(($child['level'] ?? 2) > 2)
-                                                <span class="text-muted mr-2" style="display:inline-block; width: {{ (($child['level']-2)*14) }}px;"></span>
-                                                @endif
-                                                {!! $summaryBadge !!} <span data-mb-status-idx="{{ $child['idx'] }}" class="badge {{ $child['status'] === 'in_progress' ? 'badge-warning' : ($child['status'] === 'completed' ? 'badge-success' : '') }}">{{ $child['status'] === 'in_progress' ? __('Reading..') : ($child['status'] === 'completed' ? __('Done :)') : '') }}</span> {{ $child['title'] }}
-                                            </span>
-
-                                            @if(!is_null($child['page']))
-                                                <button type="button"
-                                                    class="btn btn-outline-secondary btn-sm"
-                                                    data-idx="{{ $child['idx'] }}"
-                                                    data-start="{{ $cStart }}"
-                                                    data-end="{{ $cEnd }}"
-                                                    data-rf="{{ e($rfiles[0]) }}"
-                                                    data-rid="{{ e($book->rid) }}"
-                                                    data-status="{{ $child['status'] }}"
-                                                    data-start_time="{{ $child['start_time'] }}"
-                                                    data-end_time="{{ $child['end_time'] }}"
-                                                    data-summary="{{ $child['summary'] }}"
-                                                    data-mb-toc-title="{{ $child['title'] }}"
-                                                    onclick="goToPage(this)"
-                                                >
-                                                @if($cStart !== $cEnd)
-                                                    pp. {{ $cStart }}–{{ $cEnd }}
-                                                @else
-                                                    p. {{ $cStart }}
-                                                @endif
-                                                </button>
-                                            @endif
-                                            </li>
-                                        @endforeach
-                                        </ul>
-                                    </div>
-                                  </div>
-                                @endif
-
-                            </div>
-                            @endforeach
-
-                        </div>
+                        @include('shared.book_toc_tree', [
+                            'mbTocSource' => $theToC,
+                            'mbTocHistory' => $historyTocMode,
+                            'mbTocResume' => $mbResumeIdx ?? null
+                        ])
                     </div>
 
                 </div>
