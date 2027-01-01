@@ -77,6 +77,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
 <!-- Book Show CSS -->
 <link rel="stylesheet" href="{{ auto_asset('css/book.css') }}">
+{{-- MindBridger detail UI v1 --}}
+@include('shared.book_detail_ui')
 
 
 @php
@@ -330,7 +332,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 </script>
 
 <!-- top icons and buttons -->
-<div class="container mt-0">
+<div class="container mt-0 mb-detail-shell mb-detail-toolbar">
     <div class="row">
         <div class="col-12">
             <div class="book-content-wrapper">
@@ -686,6 +688,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                     </script>
 
                 @endif
+                </div> <!-- end book-header -->
             </div> <!-- end of <div class="book-content-wrapper"> -->
         </div> 
     </div>
@@ -746,25 +749,61 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
 
 <!-- Book Body -->
-<div class="container mt-0">
+<div class="container mt-0 mb-detail-shell">
   <form method="POST" name='form1' id='pform' action="{{config('app.url','/mindbridger')."/book/".$book->id}}" enctype="multipart/form-data">
     @csrf 
     <input type='hidden' name='_method' value='PUT'>
     <input type='hidden' name="progress_up_flag">                   
     <input type='hidden' name="id" value='{{$book->id}}'>
     <input type='hidden' name="del_file">  
-    <div class="book-body">
-        <div class="card-body col-12">             
-            <div class="form-group row">
-                <label for="title" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Title") }}</label>
+    <div class="book-body mb-detail-body">
+        <div class="card-body col-12 mb-detail-content">             
 
-                <div class="col-md-9">
-                    <div class='container border-0 mt-0'>{{ $book->title }}</div>
+<section class="mb-detail-card mb-detail-identity-card">
+<div class="mb-detail-identity">
+@if($book->cover_image)
+<div class="mb-detail-cover">
+                <div class="mb-detail-field">
+
+                    <div class="col-md-9">
+                        @if($book->cover_image)
+                            <img onClick='open_cover_img(this)' style='cursor:pointer;' src='{{config('app.url','/nwlibrary')}}/storage/cover_images/{{$_SESSION['lib_inst']}}/{{$book->cover_image}}' height='200'>
+                            <script>  
+                                $(document).ready(function (){
+                                    $( "#dialog" ).dialog({
+                                        width:'auto',
+                                        height:'auto',
+                                        maxWidth:'400',
+                                        autoOpen: false,
+                                        position: {
+                                            my: 'middle',
+                                            at: 'top',
+                                            of: this,
+                                        }
+                                    });
+                                });
+
+                                function open_cover_img(obj) {
+                                    $('#dialog').dialog('open');    
+                                    $('#dialog_img').attr("src",obj.src);                                            
+                                }
+                            </script>
+
+                            <div id="dialog" title="" style="display:none; align-top;">
+                                <img id='dialog_img' width='100%'>
+                            </div>    
+                        @endif
+                    </div>
                 </div>
-            </div>
 
-            <div class="form-group row">
-                <label for="author" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Author") }}</label>
+                </div>
+@endif
+<div class="mb-detail-identity-text">
+    <h1 class="mb-detail-title">{{ $book->title }}</h1>
+    <div class="mb-detail-grid">
+
+            <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Author") }}</div>
 
                 <div class="col-md-9">
                     <div class='form-control border-0'>{{ $book->author }}</div>
@@ -772,8 +811,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
             </div>
 
             @if(filled($book->creator))
-            <div class="form-group row">
-                <label for="creator" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Creator") }}</label>
+            <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Creator") }}</div>
                 <div class="col-md-9">
                     <div class="form-control border-0">{{ $book->creator }}</div>
                 </div>
@@ -781,9 +820,18 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
             @endif
 
             
-            @include('shared.book_reading_progress', ['mbProgressArchived' => $mbBookHistoryArchived])
+            
+    </div>
+</div>
+</div>
+@include('shared.book_reading_progress', ['mbProgressArchived' => $mbBookHistoryArchived])
 
-            <!-- ToC Display: Accordion -->
+            
+</section>
+
+<section class="mb-detail-card mb-detail-toc-card">
+<h2 class="mb-detail-heading">{{ __('Table of Contents') }}</h2>
+<!-- ToC Display: Accordion -->
             <?php
                 $userToC = !empty($tocOrigin) ? true : false; // whether ToC data exists from user's reading history
                 $bookToC = !empty($book->auto_toc) ? true : false; 
@@ -794,10 +842,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
             @if($canReadEresource && ($userToC || $bookToC))
             <?php // if there is ToC data of the user's reading history?>
 
-                <div class="form-group row">
-                    <label for="rtype" class="col-md-3 col-form-label text-md-right font-weight-bold">
-                        {{ __("Table of Contents") }}
-                    </label>
+                <div class="mb-detail-field mb-detail-toc-field">
+
 
                     <div class="col-md-9">
 
@@ -888,8 +934,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                 @elseif(!empty($book->auto_toc))
                 
                 <?php // if there is ToC data of book?>
-                <div class="form-group row">
-                    <label for="rtype" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Table of Contents") }}</label>
+                <div class="mb-detail-field mb-detail-toc-field">
+
                     <div class="col-md-9">
                         {{ __("Book ToC.") }}
                     </div>
@@ -899,24 +945,29 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
                 @else  <?php // no ToC?>
                 
-                <div class="form-group row">
-                    <label for="rtype" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Table of Contents") }}</label>
+                <div class="mb-detail-field mb-detail-toc-field">
+
                     <div class="col-md-9">
                         {{ __("No Table of Contents available.") }}
                     </div>
                 </div>
             @endif
             <!-- End ToC Display: Accordion -->
+</section>
+
 
 
             @if($isEresource)
+<section class="mb-detail-card ">
+<h2 class="mb-detail-heading">{{ __('e-Resources') }}</h2>
+
                 @auth
                     <?PHP
                         $video_txt=show_list_videos($book,$perm,$book->rid);
                     ?>
                     @if($video_txt!='')
-                        <div class="form-group row">
-                            <label for="video" class="col-md-3 col-form-label text-md-right font-weight-bold">{{__('Video') }}</label>
+                        <div class="mb-detail-field">
+<div class="mb-detail-label">{{__('Video') }}</div>
                             <div class="col-md-9">                                     
                                 <?=$video_txt?>                                                         
                             </div>
@@ -924,10 +975,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                     @endif
                 @endauth
                 
-                <div class="form-group row">
-                    <label for="e-Resources" class="col-md-3 col-form-label text-md-right font-weight-bold">
-                        {{ __('e-Resources') }}                               
-                    </label>
+                <div class="mb-detail-field">
+
                     @if($canReadEresource) 
                     <div class="col-md-9">
                         <?PHP 
@@ -938,17 +987,37 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                     </div>
                     @else
                         <div class="col-md-9">
-                        <span style='color:magenta;'>
+                        <span class='text-muted'>
                             {{__("Log in required")}}
                         </span>
                         </div>
                     @endif
                 </div>
-            @endif
+            
+</section>
+@endif
+
+<section class="mb-detail-card ">
+<h2 class="mb-detail-heading">{{ __('Description') }}</h2>
+
+                <div class="mb-detail-field">
 
 
-            <div class="form-group row">
-                <label for="rtype" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Type") }}</label>
+                    <div class="col-md-9">
+                        <div class="mb-detail-description">
+                            {!! \App\Support\BookDescription::render($book->desc) !!}
+                        </div>                         
+                    </div>
+                </div>
+
+</section>
+
+<section class="mb-detail-card ">
+<h2 class="mb-detail-heading">{{ __('Classification') }}</h2>
+<div class="mb-detail-grid">
+
+            <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Type") }}</div>
 
                 <div class="col-md-9">
                     <div class='form-control border-0'><?=\vwmldbm\code\get_c_name('code_c_rtype',$book->c_rtype)?></div>
@@ -956,8 +1025,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
             </div>
 
             @if(\vwmldbm\code\is_code_usable('code_c_genre'))    
-            <div class="form-group row">
-                <label for="c_genre" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Genre") }}</label>
+            <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Genre") }}</div>
 
                 <div class="col-md-9">
                     <div class='form-control border-0'><?=\vwmldbm\code\get_c_name('code_c_genre',$book->c_genre)?></div>
@@ -966,8 +1035,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
             @endif
 
             @if(\vwmldbm\code\is_code_usable('code_c_grade'))
-                <div class="form-group row">
-                    <label for="c_grade" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Grade") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Grade") }}</div>
 
                     <div class="col-md-9">
                         <div class='form-control border-0'><?=\vwmldbm\code\get_c_name('code_c_grade',$book->c_grade)?></div>
@@ -976,8 +1045,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
             @endif
 
             @if(\vwmldbm\code\is_code_usable('code_c_category'))
-                <div class="form-group row">
-                    <label for="c_category" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Category") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Category") }}</div>
 
                     <div class="col-md-9">
                         <div class='form-control border-0'><?=\vwmldbm\code\get_c_name('code_c_category',$book->c_category)?></div>
@@ -986,8 +1055,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
             @endif
             
             @if(\vwmldbm\code\is_code_usable('code_c_category2'))
-                <div class="form-group row">
-                    <label for="c_category2" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Category2") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Category2") }}</div>
 
                     <div class="col-md-9">
                         <div class='form-control border-0'><?=\vwmldbm\code\get_c_name('code_c_category2',$book->c_category2)?></div>
@@ -995,8 +1064,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                 </div>
             @endif
 
-                <div class="form-group row">
-                    <label for="c_lang" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Language") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Language") }}</div>
 
                     <div class="col-md-9">
                         <span class='form-control border-0'>
@@ -1006,8 +1075,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                 </div>
                 
 
-                <div class="form-group row">
-                    <label for="e_resource_yn" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("e-Resource") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("e-Resource") }}</div>
                     <div class="col-md-9">
                         <div class='form-control border-0'>                            
                             <?PHP
@@ -1016,126 +1085,90 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                         </div>                             
                     </div>
                 </div>                                    
+</div>
+</section>
 
-                <div class="form-group row">
-                    <label for="desc" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Description") }}</label>
-
-                    <div class="col-md-9">
-                        <div class='form-control-static overflow-auto' style='max-height:600px;min-height:100px;'>
-                            {{ stripslashes((string) $book->desc) }}
-                        </div>                         
-                    </div>
-                </div>
-
-                <div class="form-group row">
-                    <label for="publisher" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Publisher") }}</label>
+<section class="mb-detail-card ">
+<h2 class="mb-detail-heading">{{ __('Publication details') }}</h2>
+<div class="mb-detail-grid">
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Publisher") }}</div>
 
                     <div class="col-md-9">
                         <div class='form-control border-0'>{{ $book->publisher }}</div>
                     </div>
                 </div>
                 
-                <div class="form-group row">
-                    <label for="publisher" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("URL") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("URL") }}</div>
 
                     <div class="col-md-9">
-                        <div class='form-control border-0'><a href='{{ $book->url }}' target='_blank'>{{ $book->url }}</a></div>
+                        <div class='form-control border-0'>@if($mbBookUrl = \App\Support\BookDescription::safeLink($book->url))
+                            <a href="{{ $mbBookUrl }}" target="_blank" rel="noopener noreferrer">{{ $book->url }}</a>
+                        @else
+                            {{ $book->url }}
+                        @endif</div>
                     </div>
                 </div>
 
-                <div class="form-group row">
-                    <label for="pub_date" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Pub Date") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Pub Date") }}</div>
 
                     <div class="col-md-9">
                         <div class='form-control border-0'>{{ $book->pub_date }}</div>
                     </div>
                 </div>
                 
-                <div class="form-group row">
-                    <label for="isbn" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("ISBN") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("ISBN") }}</div>
 
                     <div class="col-md-9">
                         <div class='form-control border-0'>{{ $book->isbn }}</div>
                     </div>
                 </div>
 
-                <div class="form-group row">
-                    <label for="eisbn" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("eISBN") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("eISBN") }}</div>
 
                     <div class="col-md-9">
                         <div class='form-control border-0'>{{ $book->eisbn }}</div>
                     </div>
                 </div>
 
-                <div class="form-group row">
-                    <label for="keywords" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Keywords") }}</label>
+                <div class="mb-detail-field mb-detail-wide">
+<div class="mb-detail-label">{{ __("Keywords") }}</div>
 
                     <div class="col-md-9">
                         <div class='form-control border-0'>{{ $book->keywords }}</div>                               
                     </div>
                 </div>
 
-                <div class="form-group row">
-                    <label for="price" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Price") }}</label>
+                <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Price") }}</div>
 
                     <div class="col-md-9">
                         <div class='form-control border-0'>{{ $book->price }}</div>                               
                     </div>
                 </div>
-
-                <div class="form-group row">
-                    <label for="cover_image" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Cover Image") }}</label>
-                    <div class="col-md-9">
-                        @if($book->cover_image)
-                            <img onClick='open_cover_img(this)' style='cursor:pointer;' src='{{config('app.url','/nwlibrary')}}/storage/cover_images/{{$_SESSION['lib_inst']}}/{{$book->cover_image}}' height='200'>
-                            <script>  
-                                $(document).ready(function (){
-                                    $( "#dialog" ).dialog({
-                                        width:'auto',
-                                        height:'auto',
-                                        maxWidth:'400',
-                                        autoOpen: false,
-                                        position: {
-                                            my: 'middle',
-                                            at: 'top',
-                                            of: this,
-                                        }
-                                    });
-                                });
-
-                                function open_cover_img(obj) {
-                                    $('#dialog').dialog('open');    
-                                    $('#dialog_img').attr("src",obj.src);                                            
-                                }
-                            </script>
-
-                            <div id="dialog" title="" style="display:none; align-top;">
-                                <img id='dialog_img' width='100%'>
-                            </div>    
-                        @endif
-                    </div>
-                </div>
-
-                <div class="form-group row mb-0">
-                    <div class="col-md-9 offset-md-4">                               
-                        <button type="button" class="btn btn-success" onClick="window.history.back();">
-                            {{ __('Go Back') }}
-                        </button>
-                    </div>                          
-                </div>                                           
-            </div>
+</div>
+</section>
+<div class="mb-detail-actions">
+        <button type="button" class="btn btn-outline-secondary" onClick="window.history.back();">{{ __('Go Back') }}</button>
+    </div>
         </div>
     </div>
   </form>
-<div class="row mt-4">
-        <div class="col-12">
-            <table class="table table-striped table-responsive-md">
+@if(!empty($book_copy) && count($book_copy) > 0)
+<section class="mb-detail-card mb-detail-copies">
+    <h2 class="mb-detail-heading">{{ __('Resource Copies') }}</h2>
+    <div class="table-responsive">
+        <table class="table table-striped">
                 <tr>
                     <th> </th>
-                            <th>{{__("barcode")}}</th>
-                            <th>{{__("call_no")}}</th>
-                            <th>{{__("location")}}</th>
-                            <th>{{__("c_rstatus")}}</th>
+                            <th>{{ __("Barcode") }}</th>
+                            <th>{{ __("Call No") }}</th>
+                            <th>{{ __("Location") }}</th>
+                            <th>{{ __("Status") }}</th>
                 </tr>
                 <?PHP $cnt=1; ?>
             @foreach($book_copy as $bc)                  
@@ -1151,9 +1184,10 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                     </td>
                 </tr>
             @endforeach
-            </table>
-        </div>
+        </table>
     </div>
+</section>
+@endif
 </div>
 
 <!-- AI Assistant Modal -->
@@ -1572,6 +1606,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 </div>
 
 <!-- Bilingual Reader: uses PDF.js selectable text from the opened section. -->
+@include('shared.pdf_text_extractor')
 <script>
 (function() {
   'use strict';
@@ -1820,80 +1855,9 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     }
   }
 
+  // MindBridger shared PDF spacing v3
   async function extractLines(pdf, pageNumber) {
-    // MindBridger PDF spacing v2. A PDF.js item boundary is not a word boundary.
-    const page = await pdf.getPage(pageNumber);
-    const {items} = await page.getTextContent();
-    const lines = [];
-    let current = '', previous = null;
-
-    function flush() {
-      lines.push(current.normalize('NFC').trim());
-      current = '';
-      previous = null;
-    }
-
-    function gapInEm(a, b) {
-      if (!a || (a.dir === 'rtl') !== (b.dir === 'rtl') || a.dir === 'ttb' || b.dir === 'ttb') return null;
-      const t = a.transform, u = b.transform;
-      if (!t || !u || !Number.isFinite(a.width) || a.width <= 0) return null;
-      const len = Math.hypot(t[0], t[1]);
-      const nextLen = Math.hypot(u[0], u[1]);
-      const em = Math.min(Math.hypot(t[2], t[3]), Math.hypot(u[2], u[3]));
-      if (!(len > 0 && nextLen > 0 && em > 0)) return null;
-      const x = t[0] / len, y = t[1] / len;
-      const dx = u[4] - t[4], dy = u[5] - t[5];
-      if ((x * u[0] + y * u[1]) / nextLen < 0.98 ||
-          Math.abs(dx * y - dy * x) > 0.35 * em) return null;
-      const advance = dx * x + dy * y;
-      const gap = (a.dir === 'rtl' ? -advance - b.width : advance - a.width) / em;
-      return Number.isFinite(gap) && gap >= -0.35 ? gap : null;
-    }
-
-    // PDF.js already orders characters inside each run. Correct only adjacent
-    // Arabic runs emitted left-to-right on a single horizontal baseline.
-    function* logicalRuns() {
-      for (let i=0; i<items.length; i++) {
-        const first = items[i], t = first.transform;
-        const rtl = item => item.dir === 'rtl' && /\p{Script=Arabic}/u.test(item.str);
-        let end = i;
-        if (rtl(first) && t && t[0] > 0 && !t[1]) {
-          while (!items[end].hasEOL && end+1 < items.length) {
-            const next = items[end+1], u = next.transform, prev = items[end];
-            if (!rtl(next) || !u || u[0] <= 0 || u[1] ||
-                Math.abs(u[5]-t[5]) > 0.3*Math.abs(t[3]) ||
-                !(u[4] > prev.transform[4]) ||
-                u[4]-prev.transform[4]-prev.width > 2*Math.abs(t[3])) break;
-            end++;
-          }
-        }
-        if (end === i) yield first;
-        else {
-          for (let k=end; k>=i; k--) yield {...items[k],hasEOL:k===i && items[end].hasEOL};
-          i=end;
-        }
-      }
-    }
-    for (const item of logicalRuns()) {
-      const part = String(item.str || '').replace(/[\u200B\uFEFF\u061C\u200E\u200F]/gu, '')
-        .replace(/[\uFB50-\uFDFF\uFE70-\uFEFC]/gu, c=>c.normalize('NFKC'));
-      if (part) {
-        // Keep explicit whitespace. Only infer missing separators between runs.
-        if (current && !/\s$/u.test(current) && !/^\s/u.test(part) &&
-            !/^[،؛؟۔,.;:!?%)\]”、。！？：；，」』】）\p{M}]/u.test(part) &&
-            !/[(\[“「『【（]$/u.test(current)) {
-          const gap = gapInEm(previous, item);
-          const korean = /\p{Script=Hangul}$/u.test(current) && /^\p{Script=Hangul}/u.test(part);
-          // With no reliable coordinates retain the legacy separator.
-          if (gap === null || gap >= (korean ? 0.17 : 0.125)) current += ' ';
-        }
-        current += part;
-        previous = item;
-      }
-      if (item.hasEOL) flush();
-    }
-    if (current.trim()) flush();
-    return lines;
+    return window.MBPDFText.extractLines(pdf, pageNumber);
   }
 
   // Reassemble headings and discard only HIGH-CONFIDENCE OCR/diagram noise
@@ -2012,6 +1976,37 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
     return segments;
   }
 
+  // MindBridger PDF layout v7: give AI enough context to recognize verse
+  // boundaries before splitting into sentences. Original-only keeps local extraction.
+  function layoutBlocksFromLines(lines) {
+    const groups = [];
+    let pending = '';
+    const flush = () => { if (pending.trim()) groups.push(pending.trim()); pending = ''; };
+    for (const raw of lines) {
+      const line = String(raw || '').replace(/\s+/gu, ' ').trim();
+      if (!line) { flush(); continue; }
+      if (isLikelyPdfNoise(line)) { flush(); continue; }
+      pending += (pending ? ' ' : '') + line;
+    }
+    flush();
+    const blocks = [];
+    for (let group of groups) {
+      // Keep content in order and prefer a natural break near the size limit.
+      // Do not cut UTF-16 surrogate pairs or remove characters to fit.
+      while (Array.from(group).length > 950) {
+        const chars = Array.from(group);
+        const prefix = chars.slice(0, 950).join('');
+        const natural = [...prefix.matchAll(/[.!?؟。！？;؛]\s+/gu)].pop();
+        let cut = natural && natural.index > 600 ? natural.index + natural[0].length : prefix.lastIndexOf(' ');
+        if (cut < 500) cut = prefix.length;
+        blocks.push(group.slice(0, cut).trim());
+        group = group.slice(cut).trim();
+      }
+      if (group) blocks.push(group);
+    }
+    return blocks;
+  }
+
   function batchSegments(segments) {
     const batches = [];
     let batch = [], length = 0;
@@ -2115,7 +2110,10 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
       if (!Array.isArray(data.translations) || data.translations.length !== batch.length) {
         throw new Error('The translation response did not match the requested sentences.');
       }
-      return data.translations.map((item, i) => ({...item, audioKey:(data.audio_keys || [])[i] || ''}));
+      const rows = Array.isArray(data.layout_rows)
+        ? data.layout_rows
+        : data.translations.map((item, i) => ({...item, source:batch[i], audioKey:(data.audio_keys || [])[i] || ''}));
+      return {rows, skipped: data.translations.filter(item => item.skip === true).length};
     }
   }
 
@@ -2272,7 +2270,7 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
         readerStatus(doc, 'Extracting text from book page ' + bookPage + '…');
         const lines = await extractLines(pdf, pdfPage);
         if (myRun !== activeRun || !isReaderOpen()) return;
-        const segments = sentencesFromLines(lines);
+        const segments = target === 'original' ? sentencesFromLines(lines) : layoutBlocksFromLines(lines);
         if (segments.length) {
           const detected = await sourceReader.detect(pdf,segments);
           if (myRun !== activeRun || signal.aborted || !isReaderOpen()) return;
@@ -2315,17 +2313,18 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
             continue;
           }
           readerStatus(doc, 'Translating page ' + bookPage + ' · ' + completedOnPage +
-            ' of ' + segments.length + ' sentences translated…');
+            ' of ' + segments.length + ' text blocks translated…');
           const translations = await translateBatch(batch, target, bookPage, bookPage,
             message => { if (myRun === activeRun && isReaderOpen()) readerStatus(doc, message); }, signal);
           if (myRun !== activeRun || !isReaderOpen()) return;
-          const shown = appendRows(doc, container, batch, translations, target);
+          const shown = appendRows(doc, container, translations.rows.map(row => row.source),
+            translations.rows, target);
           placeholder.hidden = true; // Original/translation sentence pairs now visible.
           translatedCount += shown;
-          skippedCount += batch.length - shown;
+          skippedCount += translations.skipped;
           completedOnPage += batch.length;
           readerStatus(doc, 'Translating page ' + bookPage + ' · ' + completedOnPage +
-            ' of ' + segments.length + ' sentences translated…');
+            ' of ' + segments.length + ' text blocks translated…');
         }
       }
       if (myRun === activeRun && isReaderOpen()) {

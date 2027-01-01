@@ -103,6 +103,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 
 <!-- Book Show CSS -->
 <link rel="stylesheet" href="{{ auto_asset('css/book.css') }}">
+{{-- MindBridger detail UI v1 --}}
+@include('shared.book_detail_ui')
 
 <style>
 /* Quiet navigation action, distinct from reading status and completion buttons. */
@@ -884,7 +886,7 @@ a.badge.badge-olive:focus {
 </script>
 
 <!-- top icons and buttons -->
-<div class="container mt-0">
+<div class="container mt-0 mb-detail-shell mb-detail-toolbar">
     <div class="row">
         <div class="col-12">
             <div class="book-content-wrapper">
@@ -1184,6 +1186,7 @@ a.badge.badge-olive:focus {
                     </script>
 
                 @endif
+                </div> <!-- end book-header -->
             </div> <!-- end of <div class="book-content-wrapper"> -->
         </div> 
     </div>
@@ -1229,18 +1232,16 @@ a.badge.badge-olive:focus {
 <!-- End of Small Modals -->
 
 <!-- Book Body -->
-<div class="container mt-0">
+<div class="container mt-0 mb-detail-shell">
   <form method="POST" name='form1' id='pform' action="{{config('app.url','/mindbridger')."/book/".$book->id}}" enctype="multipart/form-data">
     @csrf 
     <input type='hidden' name='_method' value='PUT'>
     <input type='hidden' name="progress_up_flag">                   
     <input type='hidden' name="id" value='{{$book->id}}'>
     <input type='hidden' name="del_file">  
-    <div class="book-body">
-        <div class="card-body col-12">
-            <div class="d-flex justify-content-center">
-                <h2 class="reading-title mb-4">{{__("My Reading History")}}</h2>
-            </div>
+    <div class="book-body mb-detail-body">
+        <div class="card-body col-12 mb-detail-content">
+            <h2 class="mb-detail-history-heading">{{ __('My Reading History') }}</h2>
             @if($mbArchived)
                 <div class="alert alert-warning" role="status">
                     <strong>{{ __('Archived Reading History') }}</strong>
@@ -1256,25 +1257,37 @@ a.badge.badge-olive:focus {
                 </div>
             @endif
 
-            <div class="form-group row">
-                <label for="title" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Title") }}</label>
+<section class="mb-detail-card mb-detail-identity-card">
+<div class="mb-detail-identity">
+@if(!$mbArchived && filled($book->cover_image))
+        <div class="mb-detail-cover">
+            <img src="{{ config('app.url','/nwlibrary') }}/storage/cover_images/{{$_SESSION['lib_inst']}}/{{$book->cover_image}}" alt="{{ __('Cover Image') }}">
+        </div>
+        @endif
+<div class="mb-detail-identity-text">
+    <h1 class="mb-detail-title">{{ $book->title }}</h1>
+    <div class="mb-detail-grid">
 
-                <div class="col-md-9">
-                    <div class='container border-0 mt-0'>{{ $book->title }}</div>
-                </div>
-            </div>
-
-            <div class="form-group row">
-                <label for="author" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Author") }}</label>
+            <div class="mb-detail-field">
+<div class="mb-detail-label">{{ __("Author") }}</div>
 
                 <div class="col-md-9">
                     <div class='form-control border-0'>{{ $book->author }}</div>
                 </div>
             </div>
 
-            @include('shared.book_reading_progress', ['mbProgressArchived' => $mbArchived, 'mbProgressHistoryView' => true])
+            
+    </div>
+</div>
+</div>
+@include('shared.book_reading_progress', ['mbProgressArchived' => $mbArchived, 'mbProgressHistoryView' => true])
 
-            <!-- ToC Display: Accordion -->
+            
+</section>
+
+<section class="mb-detail-card mb-detail-toc-card">
+<h2 class="mb-detail-heading">{{ __('Table of Contents') }}</h2>
+<!-- ToC Display: Accordion -->
             <?php
                 $userToC = !empty($tocOrigin) ? true : false; // whether ToC data exists from user's reading history
                 $bookToC = !empty($book->auto_toc) ? true : false; 
@@ -1289,10 +1302,8 @@ a.badge.badge-olive:focus {
             @if($userToC || $bookToC)
             <?php // if there is ToC data of the user's reading history?>
 
-                <div class="form-group row">
-                    <label for="rtype" class="col-md-3 col-form-label text-md-right font-weight-bold">
-                        {{ __("Table of Contents") }}
-                    </label>
+                <div class="mb-detail-field mb-detail-toc-field">
+
 
                     <div class="col-md-9">
 
@@ -1387,8 +1398,8 @@ a.badge.badge-olive:focus {
                 @elseif(!$mbArchived && !empty($book->auto_toc))
                 
                 <?php // if there is ToC data of book?>
-                <div class="form-group row">
-                    <label for="rtype" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Table of Contents") }}</label>
+                <div class="mb-detail-field mb-detail-toc-field">
+
                     <div class="col-md-9">
                         {{ __("Book ToC.") }}
                     </div>
@@ -1398,20 +1409,23 @@ a.badge.badge-olive:focus {
 
                 @else  <?php // no ToC?>
                 
-                <div class="form-group row">
-                    <label for="rtype" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Table of Contents") }}</label>
+                <div class="mb-detail-field mb-detail-toc-field">
+
                     <div class="col-md-9">
                         {{ __("No Table of Contents available.") }}
                     </div>
                 </div>
             @endif
-            <!-- End ToC Display: Accordion -->                          
+            <!-- End ToC Display: Accordion -->
+</section>
+                          
 
-            @if($isEresource && !$mbArchived)                
-                <div class="form-group row">
-                    <label for="e-Resources" class="col-md-3 col-form-label text-md-right font-weight-bold">
-                        {{ __('e-Resources') }}                               
-                    </label>
+            @if($isEresource && !$mbArchived)
+<section class="mb-detail-card ">
+<h2 class="mb-detail-heading">{{ __('e-Resources') }}</h2>
+                
+                <div class="mb-detail-field">
+
                     @if(Auth::check() || $book->e_res_af_login_yn!='Y') 
                     <div class="col-md-9">
                         <?PHP 
@@ -1422,36 +1436,39 @@ a.badge.badge-olive:focus {
                     </div>
                     @elseif($book->e_resource_yn=='Y' && $book->e_res_af_login_yn=='Y')
                         <div class="col-md-9">
-                        <span style='color:magenta;'>
+                        <span class='text-muted'>
                             {{__("Log in required")}}
                         </span>
                         </div>
                     @endif
                 </div>
-            @endif
+            
+</section>
+@endif
+
+<section class="mb-detail-card ">
+<h2 class="mb-detail-heading">{{ __('Description') }}</h2>
 
 
-                <div class="form-group row">
-                    <label for="desc" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Description") }}</label>
+                <div class="mb-detail-field">
+
 
                     <div class="col-md-9">
-                        <div class='form-control-static overflow-auto' style='max-height:600px;min-height:100px;'>
-                            <?=stripslashes($book->desc)?>
+                        <div class="mb-detail-description">
+                            {!! \App\Support\BookDescription::render($book->desc) !!}
                         </div>                         
                     </div>
                 </div>
 
-                <div class="form-group row mb-0">
-                    <div class="col-md-9 offset-md-4">                               
-                        <button type="button" class="btn btn-success" onClick="window.history.back();">
-                            {{ __('Go Back') }}
-                        </button>
-                    </div>                          
-                </div>                                           
-            </div>
+                
+</section>
+<div class="mb-detail-actions">
+        <button type="button" class="btn btn-outline-secondary" onClick="window.history.back();">{{ __('Go Back') }}</button>
+    </div>
         </div>
     </div>
   </form>
+</div> <!-- end mb-detail-shell -->
 
 <style>
     #tocAccordion .mb-resume-row { background-color: #e8f4ff; box-shadow: inset 3px 0 #2581c4; }
@@ -1863,6 +1880,7 @@ a.badge.badge-olive:focus {
  </div></div>
 </div>
 <!-- Bilingual Reader: same-tab Bootstrap modal. -->
+@include('shared.pdf_text_extractor')
 <script>
 (function() {
   'use strict';
@@ -2046,80 +2064,9 @@ a.badge.badge-olive:focus {
     throw new Error('PDF.js text is not ready. Open the PDF and wait for it to finish loading.');
   }
 
+  // MindBridger shared PDF spacing v3
   async function extractLines(pdf, pageNumber) {
-    // MindBridger PDF spacing v2. A PDF.js item boundary is not a word boundary.
-    const page = await pdf.getPage(pageNumber);
-    const {items} = await page.getTextContent();
-    const lines = [];
-    let current = '', previous = null;
-
-    function flush() {
-      lines.push(current.normalize('NFC').trim());
-      current = '';
-      previous = null;
-    }
-
-    function gapInEm(a, b) {
-      if (!a || (a.dir === 'rtl') !== (b.dir === 'rtl') || a.dir === 'ttb' || b.dir === 'ttb') return null;
-      const t = a.transform, u = b.transform;
-      if (!t || !u || !Number.isFinite(a.width) || a.width <= 0) return null;
-      const len = Math.hypot(t[0], t[1]);
-      const nextLen = Math.hypot(u[0], u[1]);
-      const em = Math.min(Math.hypot(t[2], t[3]), Math.hypot(u[2], u[3]));
-      if (!(len > 0 && nextLen > 0 && em > 0)) return null;
-      const x = t[0] / len, y = t[1] / len;
-      const dx = u[4] - t[4], dy = u[5] - t[5];
-      if ((x * u[0] + y * u[1]) / nextLen < 0.98 ||
-          Math.abs(dx * y - dy * x) > 0.35 * em) return null;
-      const advance = dx * x + dy * y;
-      const gap = (a.dir === 'rtl' ? -advance - b.width : advance - a.width) / em;
-      return Number.isFinite(gap) && gap >= -0.35 ? gap : null;
-    }
-
-    // PDF.js already orders characters inside each run. Correct only adjacent
-    // Arabic runs emitted left-to-right on a single horizontal baseline.
-    function* logicalRuns() {
-      for (let i=0; i<items.length; i++) {
-        const first = items[i], t = first.transform;
-        const rtl = item => item.dir === 'rtl' && /\p{Script=Arabic}/u.test(item.str);
-        let end = i;
-        if (rtl(first) && t && t[0] > 0 && !t[1]) {
-          while (!items[end].hasEOL && end+1 < items.length) {
-            const next = items[end+1], u = next.transform, prev = items[end];
-            if (!rtl(next) || !u || u[0] <= 0 || u[1] ||
-                Math.abs(u[5]-t[5]) > 0.3*Math.abs(t[3]) ||
-                !(u[4] > prev.transform[4]) ||
-                u[4]-prev.transform[4]-prev.width > 2*Math.abs(t[3])) break;
-            end++;
-          }
-        }
-        if (end === i) yield first;
-        else {
-          for (let k=end; k>=i; k--) yield {...items[k],hasEOL:k===i && items[end].hasEOL};
-          i=end;
-        }
-      }
-    }
-    for (const item of logicalRuns()) {
-      const part = String(item.str || '').replace(/[\u200B\uFEFF\u061C\u200E\u200F]/gu, '')
-        .replace(/[\uFB50-\uFDFF\uFE70-\uFEFC]/gu, c=>c.normalize('NFKC'));
-      if (part) {
-        // Keep explicit whitespace. Only infer missing separators between runs.
-        if (current && !/\s$/u.test(current) && !/^\s/u.test(part) &&
-            !/^[،؛؟۔,.;:!?%)\]”、。！？：；，」』】）\p{M}]/u.test(part) &&
-            !/[(\[“「『【（]$/u.test(current)) {
-          const gap = gapInEm(previous, item);
-          const korean = /\p{Script=Hangul}$/u.test(current) && /^\p{Script=Hangul}/u.test(part);
-          // With no reliable coordinates retain the legacy separator.
-          if (gap === null || gap >= (korean ? 0.17 : 0.125)) current += ' ';
-        }
-        current += part;
-        previous = item;
-      }
-      if (item.hasEOL) flush();
-    }
-    if (current.trim()) flush();
-    return lines;
+    return window.MBPDFText.extractLines(pdf, pageNumber);
   }
 
   // Reassemble headings and discard only HIGH-CONFIDENCE OCR/diagram noise

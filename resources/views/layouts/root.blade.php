@@ -443,11 +443,11 @@
         @if($mbGuestLanding)
         <footer class="mb-public-footer">
             <strong>{{ __('Connecting minds through reading') }}</strong>
-            <small>&copy; {{ date('Y') }} {{ __('Mindbridger Open Source Project') }}</small>
+            <small>Mindbridger Open Source Library Since 2026</small>
         </footer>
         @else
         <div class="container text-center my-4">
-            <?=date ("Y") ;?>  {{__("Mindbridger Open Source Project")}}
+            Mindbridger Open Source Library Since 2026
         </div>
         @endif
     </div>

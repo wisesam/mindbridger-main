@@ -98,6 +98,7 @@
     }
     </script>
     <script src="<?= session('app.url') ?>/lib/pdf.js/web/viewer.js"></script>
+    @include('shared.pdf_text_extractor')
 <!-- end pdf.js -->
 
 <script src="{{ auto_asset('/lib/jquery/jquery.form.min.js') }}"></script>
@@ -110,24 +111,45 @@
     });
 </script>
 
-<div class="container">
+<div class="container mb-create-book mb-edit-book">
     <div class="row justify-content-center">
-        <div class="col-md-12 col-lg-12">
-            <div class="card">
-                <div class="card-header">{{ __('Edit Book') }}
-                    &nbsp; <img style='cursor:pointer;' src="{{config('app.url','/mindbridger')}}/image/button/doc2.png" class="zoom" onClick="window.location='{{config('app.url','/mindbridger')."/book/".$book->id}}'">
+        <div class="col-xl-10 col-12">
+            <div class="card mb-create-card">
+                <div class="card-header mb-create-title">
+                    <span>{{ __('Edit Book') }}</span>
+                    {{-- MindBridger show-book action v2 --}}
+                    <a href="{{ route('book.show', ['book' => $book->id]) }}" class="mb-edit-view-link" aria-label="{{ __('Show Book') }}">
+                        <i class="fas fa-book-open mb-edit-view-icon" aria-hidden="true"></i>
+                        <span>{{ __('Show Book') }}</span>
+                    </a>
                 </div>
                 <div class="card-body">
+                    @unless($isAdmin)
+                    @php
+                        $mbUsedPercent = $quotaBytes > 0 ? min(100, max(0, round($usedBytes * 100 / $quotaBytes))) : 0;
+                    @endphp
+                    <div class="mb-create-quota">
+                        <div class="d-flex flex-wrap justify-content-between">
+                            <strong>{{ __('E-book storage used') }}</strong>
+                            <span>{{ number_format($usedBytes / 1048576, 2) }} MB / {{ number_format($quotaBytes / 1048576, 2) }} MB</span>
+                        </div>
+                        <div class="mb-create-quota-track" role="progressbar" aria-label="{{ __('E-book storage used') }}" aria-valuenow="{{ $mbUsedPercent }}" aria-valuemin="0" aria-valuemax="100">
+                            <div style="width:{{ $mbUsedPercent }}%;"></div>
+                        </div>
+                    </div>
+                    @endunless
                     <form method="POST" name='editForm' id='pform' action="{{config('app.url','/mindbridger')."/book/".$book->id}}" enctype="multipart/form-data">
                         @csrf 
                         <input type='hidden' name='_method' value='PUT'>
                         <input type='hidden' name="progress_up_flag">                   
                         <input type='hidden' name="id" value='{{$book->id}}'>                   
                         <input type='hidden' name="del_file">                   
-                        <div class="form-group row">
-                            <label for="title" class="col-md-3 col-form-label text-md-right">{{ __("Title") }}</label>
 
-                            <div class="col-md-7">
+<section class="mb-create-section"><h2>{{ __('Book details') }}</h2><div class="mb-create-grid">
+                        <div class="form-group mb-create-field mb-create-wide">
+                            <label for="title" class="col-form-label">{{ __("Title") }}</label>
+
+                            <div class="mb-create-control">
                                 <input id="title" type="text" class="form-control @error('title') is-invalid @enderror" name="title" value="{{ $book->title }}" required autocomplete="{{ old('title') }}" autofocus>
                                 @error('title')
                                     <span class="invalid-feedback" role="alert">
@@ -137,11 +159,11 @@
                             </div>
                         </div>
 
-                        <div class="form-group row">
-                            <label for="author" class="col-md-3 col-form-label text-md-right">{{ __("Author") }}</label>
+                        <div class="form-group mb-create-field">
+                            <label for="author" class="col-form-label">{{ __("Author") }}</label>
 
-                            <div class="col-md-7">
-                                <input id="author" type="text" class="form-control @error('author') is-invalid @enderror" name="author" value="{{ $book->author }}" autocomplete="{{ old('author') }}" autofocus>
+                            <div class="mb-create-control">
+                                <input id="author" type="text" class="form-control @error('author') is-invalid @enderror" name="author" value="{{ $book->author }}" autocomplete="{{ old('author') }}">
 
                                 @error('author')
                                     <span class="invalid-feedback" role="alert">
@@ -151,18 +173,38 @@
                             </div>
                         </div>
 
-                         <div class="form-group row">
-                             <label for="creator" class="col-md-3 col-form-label text-md-right">{{ __('Creator') }}</label>
-                             <div class="col-md-7">
+                         <div class="form-group mb-create-field">
+                             <label for="creator" class="col-form-label">{{ __('Creator') }}</label>
+                             <div class="mb-create-control">
                                  <input id="creator" type="text" class="form-control" value="{{ $creatorDisplayName ?? '' }}" readonly>
                                  <small class="form-text text-muted">{{ __('Assigned to the original uploader; cannot be changed.') }}</small>
                              </div>
                          </div>
 
-                        <div class="form-group row">
-                            <label for="rtype" class="col-md-3 col-form-label text-md-right">{{ __("Resource Type") }}</label>
+                        <div class="form-group mb-create-field mb-create-wide">
+                            <label for="desc" class="col-form-label">{{ __("Description") }}</label>
 
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
+                                <textarea id="desc"  class="form-control @error('desc') is-invalid @enderror" name="desc" autocomplete="{{ old('desc') }}">
+                                    {{ $book->desc }}
+                                </textarea>
+                                @error('desc')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+
+</div>
+</section>
+
+<section class="mb-create-section"><h2>{{ __('Classification') }}</h2><div class="mb-create-grid">
+
+                        <div class="form-group mb-create-field">
+                            <label for="rtype" class="col-form-label">{{ __("Resource Type") }}</label>
+
+                            <div class="mb-create-control">
                                 <?PHP
                                      echo \vwmldbm\code\print_code('code_c_rtype',$book->c_rtype,'c_rtype',null,null,null,null,null,"class='form-control'");
                                 ?>
@@ -175,10 +217,10 @@
                         </div>
                     
                     @if(\vwmldbm\code\is_code_usable('code_c_genre'))
-                        <div class="form-group row">
-                            <label for="code_c_genre" class="col-md-3 col-form-label text-md-right">{{ __("Genre") }}</label>
+                        <div class="form-group mb-create-field">
+                            <label for="code_c_genre" class="col-form-label">{{ __("Genre") }}</label>
 
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <?PHP                                  
                                     echo \vwmldbm\code\print_code('code_c_genre',$book->c_genre,'c_genre',null,null,null,null,null,"class='form-control'");
                                 ?>
@@ -192,10 +234,10 @@
                     @endif
 
                     @if(\vwmldbm\code\is_code_usable('code_c_grade'))    
-                        <div class="form-group row">
-                            <label for="code_c_grade" class="col-md-3 col-form-label text-md-right">{{ __("Grade") }}</label>
+                        <div class="form-group mb-create-field">
+                            <label for="code_c_grade" class="col-form-label">{{ __("Grade") }}</label>
 
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <?PHP                                 
                                     echo \vwmldbm\code\print_code('code_c_grade',$book->c_grade,'c_grade',null,null,null,null,null,"class='form-control'");
                                 ?>
@@ -209,10 +251,10 @@
                     @endif
 
                     @if(\vwmldbm\code\is_code_usable('code_c_category'))
-                        <div class="form-group row">
-                            <label for="code_c_category" class="col-md-3 col-form-label text-md-right">{{ __("Category") }}</label>
+                        <div class="form-group mb-create-field">
+                            <label for="code_c_category" class="col-form-label">{{ __("Category") }}</label>
 
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <?PHP                                  
                                     echo \vwmldbm\code\print_code('code_c_category',$book->c_category,'c_category',null,null,null,null,null,"class='form-control'");
                                 ?>
@@ -226,10 +268,10 @@
                     @endif
                     
                     @if(\vwmldbm\code\is_code_usable('code_c_category2'))
-                        <div class="form-group row">
-                            <label for="code_c_category2" class="col-md-3 col-form-label text-md-right">{{ __("Category2") }}</label>
+                        <div class="form-group mb-create-field">
+                            <label for="code_c_category2" class="col-form-label">{{ __("Category2") }}</label>
 
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <?PHP                                  
                                     echo \vwmldbm\code\print_code('code_c_category2',$book->c_category2,'c_category2',null,null,null,null,null,"class='form-control'");
                                 ?>
@@ -242,10 +284,10 @@
                         </div>
                     @endif
 
-                        <div class="form-group row">
-                            <label for="c_lang" class="col-md-3 col-form-label text-md-right">{{ __("Language") }}</label>
+                        <div class="form-group mb-create-field">
+                            <label for="c_lang" class="col-form-label">{{ __("Language") }}</label>
 
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <?PHP                                  
                                     echo \vwmldbm\code\print_code('vwmldbm_c_lang',$book->c_lang,'c_lang',null,null,null,null,null,"class='form-control'");
                                 ?>
@@ -257,15 +299,32 @@
                             </div>
                         </div>
 
-                        <div class="form-group row">
-                            <label for="hide_yn" class="col-md-3 col-form-label text-md-right">{{ __("Hide")}}</label>
+</div>
+</section>
 
-                            <div class="col-md-7">
-                                <span class='form-control border-0'>
-                                  <?PHP                                  
-                                    echo \vwmldbm\code\print_c_yn('hide_yn',$book->hide_yn,null,'RADIO',"");
-                                  ?>
-                                </span>
+<section class="mb-create-section"><div class="mb-edit-section-header"><h2>{{ __('Access settings') }}</h2><button type="button" id="mbAccessDefaults" class="btn btn-outline-secondary btn-sm">{{ __('Apply default access settings') }}</button>
+<script>
+document.getElementById('mbAccessDefaults').addEventListener('click', function () {
+    var defaults = {hide_yn:'N', hide_from_guest_yn:'Y', rdonly_pdf_yn:'Y', rdonly_video_yn:'Y', e_res_af_login_yn:'N'};
+    Object.keys(defaults).forEach(function (name) {
+        var input = document.getElementById('pform').querySelector('input[name="' + name + '"][value="' + defaults[name] + '"]');
+        if (input) input.checked = true;
+    });
+});
+</script></div><div class="mb-create-grid">
+
+                        <div class="form-group mb-create-field">
+                            <span class="col-form-label d-block">{{ __("Hide")}}</span>
+
+                            <div class="mb-create-control">
+                                <div class="mb-create-options" role="group" aria-label="{{ __('Hide') }}">
+                                    @foreach(['Y' => __('Yes'), 'N' => __('No')] as $optionValue => $optionLabel)
+                                        <label class="mb-create-option">
+                                            <input type="radio" name="hide_yn" value="{{ $optionValue }}" {{ old('hide_yn', in_array($book->hide_yn, ['Y', 'N'], true) ? $book->hide_yn : 'N') === $optionValue ? 'checked' : '' }}>
+                                            <span>{{ $optionLabel }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
                                 @error('hide_yn')
                                     <span class="invalid-feedback" role="alert">
                                         <strong>{{ $message }}</strong>
@@ -274,15 +333,18 @@
                             </div>
                         </div>
 
-                        <div class="form-group row">
-                            <label for="hide_from_guest_yn" class="col-md-3 col-form-label text-md-right">{{ __("Hide from Guest") }}</label>
+                        <div class="form-group mb-create-field">
+                            <span class="col-form-label d-block">{{ __("Hide from Guest") }}</span>
 
-                            <div class="col-md-7">
-                                <span class='form-control border-0'>
-                                  <?PHP                                  
-                                    echo \vwmldbm\code\print_c_yn('hide_from_guest_yn',$book->hide_from_guest_yn,null,'RADIO',"");
-                                  ?>
-                                </span>
+                            <div class="mb-create-control">
+                                <div class="mb-create-options" role="group" aria-label="{{ __('Hide from Guest') }}">
+                                    @foreach(['Y' => __('Yes'), 'N' => __('No')] as $optionValue => $optionLabel)
+                                        <label class="mb-create-option">
+                                            <input type="radio" name="hide_from_guest_yn" value="{{ $optionValue }}" {{ old('hide_from_guest_yn', in_array($book->hide_from_guest_yn, ['Y', 'N'], true) ? $book->hide_from_guest_yn : 'Y') === $optionValue ? 'checked' : '' }}>
+                                            <span>{{ $optionLabel }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
                                 @error('hide_from_guest_yn')
                                     <span class="invalid-feedback" role="alert">
                                         <strong>{{ $message }}</strong>
@@ -291,15 +353,18 @@
                             </div>
                         </div>
 
-                        <div class="form-group row">
-                            <label for="e_resource_yn" class="col-md-3 col-form-label text-md-right">{{ __("e-Resource") }}</label>
+                        <div class="form-group mb-create-field">
+                            <span class="col-form-label d-block">{{ __("e-Resource") }}</span>
 
-                            <div class="col-md-7">
-                                <span class='form-control border-0'>                            
-                                  <?PHP
-                                    echo \vwmldbm\code\print_c_yn('e_resource_yn',$book->e_resource_yn,null,'RADIO',null,'Y_BLUE');
-                                  ?>
-                                </span>
+                            <div class="mb-create-control">
+                                <div class="mb-create-options" role="group" aria-label="{{ __('e-Resource') }}">
+                                    @foreach(['Y' => __('Yes'), 'N' => __('No')] as $optionValue => $optionLabel)
+                                        <label class="mb-create-option">
+                                            <input type="radio" name="e_resource_yn" value="{{ $optionValue }}" {{ old('e_resource_yn', in_array($book->e_resource_yn, ['Y', 'N'], true) ? $book->e_resource_yn : 'Y') === $optionValue ? 'checked' : '' }}>
+                                            <span>{{ $optionLabel }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
                                 @error('e_resource_yn')
                                     <span class="invalid-feedback" role="alert">
                                         <strong>{{ $message }}</strong>
@@ -308,39 +373,212 @@
                             </div>
                         </div>
                         
+                        <div class="form-group mb-create-field">
+                            <span class="col-form-label d-block">{{ __("Readonly PDF") }}</span>
+
+                            <div class="mb-create-control">
+                                <div class="mb-create-options" role="group" aria-label="{{ __('Readonly PDF') }}">
+                                    @foreach(['Y' => __('Yes'), 'N' => __('No')] as $optionValue => $optionLabel)
+                                        <label class="mb-create-option">
+                                            <input type="radio" name="rdonly_pdf_yn" value="{{ $optionValue }}" {{ old('rdonly_pdf_yn', in_array($book->rdonly_pdf_yn, ['Y', 'N'], true) ? $book->rdonly_pdf_yn : 'Y') === $optionValue ? 'checked' : '' }}>
+                                            <span>{{ $optionLabel }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                                @error('rdonly_pdf_yn')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+                        
+                        <div class="form-group mb-create-field">
+                            <span class="col-form-label d-block">{{ __("Readonly Video") }}</span>
+
+                            <div class="mb-create-control">
+                                <div class="mb-create-options" role="group" aria-label="{{ __('Readonly Video') }}">
+                                    @foreach(['Y' => __('Yes'), 'N' => __('No')] as $optionValue => $optionLabel)
+                                        <label class="mb-create-option">
+                                            <input type="radio" name="rdonly_video_yn" value="{{ $optionValue }}" {{ old('rdonly_video_yn', in_array($book->rdonly_video_yn, ['Y', 'N'], true) ? $book->rdonly_video_yn : 'Y') === $optionValue ? 'checked' : '' }}>
+                                            <span>{{ $optionLabel }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                                @error('rdonly_video_yn')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+
+                        <div class="form-group mb-create-field">
+                            <span class="col-form-label d-block">{{ __("e-Resource after login") }}</span>
+
+                            <div class="mb-create-control">
+                                <div class="mb-create-options" role="group" aria-label="{{ __('e-Resource after login') }}">
+                                    @foreach(['Y' => __('Yes'), 'N' => __('No')] as $optionValue => $optionLabel)
+                                        <label class="mb-create-option">
+                                            <input type="radio" name="e_res_af_login_yn" value="{{ $optionValue }}" {{ old('e_res_af_login_yn', in_array($book->e_res_af_login_yn, ['Y', 'N'], true) ? $book->e_res_af_login_yn : 'N') === $optionValue ? 'checked' : '' }}>
+                                            <span>{{ $optionLabel }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                                @error('e_res_af_login_yn')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+
+</div>
+</section>
+
+<section class="mb-create-section"><h2>{{ __('Publication details') }}</h2><div class="mb-create-grid">
+
+                        <div class="form-group mb-create-field mb-create-wide">
+                            <label for="url" class="col-form-label">{{  __("URL") }}</label>
+
+                            <div class="mb-create-control">
+                                <input id="url" type="text" class="form-control @error('url') is-invalid @enderror" name="url" value="{{ $book->url }}">
+
+                                @error('url')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+
+                        <div class="form-group mb-create-field">
+                            <label for="publisher" class="col-form-label">{{ __("Publisher") }}</label>
+
+                            <div class="mb-create-control">
+                                <input id="publisher" type="text" class="form-control @error('publisher') is-invalid @enderror" name="publisher" value="{{ $book->publisher }}" autocomplete="{{ old('publisher') }}">
+
+                                @error('publisher')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+                        
+                        <div class="form-group mb-create-field">
+                            <label for="pub_date" class="col-form-label">{{ __("Published Date") }}</label>
+
+                            <div class="mb-create-control">
+                                <?PHP
+                                    $pub_date="";
+                                    if($book->pub_date) $pub_date=$book->pub_date->format('Y-m-d');
+                                ?>
+                                <input id="pub_date" type="text" autocomplete='off' class="form-control @error('pub_date') is-invalid @enderror" name="pub_date" value="{{ $pub_date }}"  autocomplete="{{ old('pub_date') }}">
+                                <script>
+                                    $('#pub_date').datepicker({
+                                        changeMonth: true,
+                                        changeYear: true,
+                                        yearRange:'1600:<?=date('Y')?>',
+                                        showButtonPanel: true,                                        
+                                        dateFormat:"yy-mm-dd",
+                                    });
+                                </script>
+                                @error('pub_date')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+                        
+                        <div class="form-group mb-create-field">
+                            <label for="isbn" class="col-form-label">{{ __("ISBN")  }}</label>
+
+                            <div class="mb-create-control">
+                                <input id="isbn" type="text" class="form-control @error('isbn') is-invalid @enderror" name="isbn" value="{{ $book->isbn }}" autocomplete="{{ old('isbn') }}">
+
+                                @error('isbn')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+
+                        <div class="form-group mb-create-field">
+                            <label for="eisbn" class="col-form-label">{{ __("eISBN") }}</label>
+
+                            <div class="mb-create-control">
+                                <input id="eisbn" type="text" class="form-control @error('eisbn') is-invalid @enderror" name="eisbn" value="{{ $book->eisbn }}" autocomplete="{{ old('eisbn') }}">
+
+                                @error('eisbn')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+
+                        <div class="form-group mb-create-field mb-create-wide">
+                            <label for="keywords" class="col-form-label">{{ __("Keywords") }}</label>
+
+                            <div class="mb-create-control">
+                                <input id="keywords" type="text" class="form-control @error('keywords') is-invalid @enderror" name="keywords" value="{{ $book->keywords }}" autocomplete="{{ old('Keywords') }}">
+
+                                @error('keywords')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+
+                        <div class="form-group mb-create-field">
+                            <label for="price" class="col-form-label">{{ __("Price") }}</label>
+
+                            <div class="mb-create-control">
+                                <input id="price" type="text" class="form-control @error('price') is-invalid @enderror" name="price" value="{{ $book->price }}" autocomplete="{{ old('price') }}">
+
+                                @error('price')
+                                    <span class="invalid-feedback" role="alert">
+                                        <strong>{{ $message }}</strong>
+                                    </span>
+                                @enderror
+                            </div>
+                        </div>
+
+</div>
+</section>
+
+<section class="mb-create-section"><div class="mb-create-grid">
                         <?PHP                           
                             $video_txt = edit_list_videos($book,$perm,$book->rid);
                         ?>
                         @if($video_txt!='')
-                            <div class="form-group row">
-                                <label for="video" class="col-md-3 col-form-label text-md-right">{{__('Video') }}</label>
-                                <div class="col-md-7">
+                            <div class="form-group mb-create-field mb-create-wide">
+                                <label for="video" class="col-form-label">{{__('Video') }}</label>
+                                <div class="mb-create-control">
                                     <?=$video_txt?>                            
                                 </div>
                             </div>
                         @endif
 
-                        <div class="form-group row">
-                            <label for="e-Resources" class="col-md-3 col-form-label text-md-right">
+                        <div class="form-group mb-create-field mb-create-wide">
+                            <label for="e-Resources" class="col-form-label">
                                 {{ __('e-Resources') }}
                                 <?PHP 
                                     $post_max_size_mb=round($post_max_size/1000000,2);
                                 ?>
-                                <br><span style='color:magenta;'>({{__('Max File Size')}}: {{$post_max_size_mb}} MB) </span>
+                                <br><span class='text-muted small'>({{__('Max File Size')}}: {{$post_max_size_mb}} MB) </span>
                             </label>
 
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <?PHP 
                                      echo edit_list_old_files($book,$perm,$book->rid); 
                              
                                 ?>
-                                @unless($isAdmin)
-                                  <div class="small text-muted mb-2">
-                                    {{ __('E-book storage used') }}:
-                                    {{ number_format($usedBytes / 1048576, 2) }} MB /
-                                    {{ number_format($quotaBytes / 1048576, 2) }} MB
-                                  </div>
-                                @endunless
+
                                 <input name='openFile[]' id='filesToUpload' type='file' multiple='' class='dnd_file' onchange='check_ext(this);'>
                                 <ol id='fileList'></ol>
                                 
@@ -511,18 +749,22 @@
                             </div>
                         </div>
 
+
+</div>
+</section>
+
+<section class="mb-create-section"><h2>{{ __('Auto Meta') }}</h2><div class="mb-create-grid">
                         <!-- Table of Contents (TOC) -->
-                        <div class="form-group row">
-                            <label for="toc" class="col-md-3 col-form-label text-md-right">
+                        <div class="form-group mb-create-field">
+                            <label for="toc" class="col-form-label">
                                 {{__("Table of Contents")}}
                             </label>
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <textarea id="toc"
                                     class="form-control @error('toc') is-invalid @enderror"
                                     name="toc"
                                     rows="10"
-                                    autocomplete="off"
-                                    autofocus>{{ old('toc', $book->toc ?? "") }}
+                                    autocomplete="off">{{ old('toc', $book->toc ?? "") }}
                                 </textarea>
 
                                 @error('toc')
@@ -533,17 +775,16 @@
                             </div>
                         </div>
                         
-                        <div class="form-group row">
-                            <label for="auto_toc" class="col-md-3 col-form-label text-md-right">
+                        <div class="form-group mb-create-field">
+                            <label for="auto_toc" class="col-form-label">
                                 {{__("ToC (Modifiable)")}}
                             </label>
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <textarea id="auto_toc"
                                     class="form-control @error('auto_toc') is-invalid @enderror"
                                     name="auto_toc"
                                     rows="4"
-                                    autocomplete="off"
-                                    autofocus>{{ $jsonFieldText(old('auto_toc', $book->getRawOriginal('auto_toc') ?? '')) }}</textarea>
+                                    autocomplete="off">{{ $jsonFieldText(old('auto_toc', $book->getRawOriginal('auto_toc') ?? '')) }}</textarea>
                                 <div id="auto_toc_json_error" class="invalid-feedback" role="alert"></div>
                                 @error('auto_toc')
                                     <span class="invalid-feedback" role="alert">
@@ -554,17 +795,16 @@
                         </div>
 
                         <!-- Meta Data from PDF -->
-                        <div class="form-group row">
-                            <label for="meta_data" class="col-md-3 col-form-label text-md-right">
+                        <div class="form-group mb-create-field">
+                            <label for="meta_data" class="col-form-label">
                                 {{__("Meta Data (PDF)")}}
                             </label>
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <textarea id="meta_data"
                                     class="form-control @error('meta_data') is-invalid @enderror"
                                     name="meta_data"
                                     rows="3"
-                                    autocomplete="off"
-                                    autofocus>{{ $jsonFieldText(old('meta_data', $book->meta_data ?? "")) }}</textarea>
+                                    autocomplete="off">{{ $jsonFieldText(old('meta_data', $book->meta_data ?? "")) }}</textarea>
                                 <div id="meta_data_json_error" class="invalid-feedback" role="alert"></div>
 
                                 @error('meta_data')
@@ -576,17 +816,16 @@
                         </div>
                         
                         <!-- Text from PDF -->
-                        <div class="form-group row">
-                            <label for="pdf_text" class="col-md-3 col-form-label text-md-right">
+                        <div class="form-group mb-create-field">
+                            <label for="pdf_text" class="col-form-label">
                                 {{__("Text (PDF)")}}
                             </label>
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <textarea id="pdf_text"
                                     class="form-control @error('pdf_text') is-invalid @enderror"
                                     name="pdf_text"
                                     rows="4"
-                                    autocomplete="off"
-                                    autofocus>{{ $jsonFieldText(old('pdf_text', $bookTextMeta->text ?? "")) }}</textarea>
+                                    autocomplete="off">{{ $jsonFieldText(old('pdf_text', $bookTextMeta->text ?? "")) }}</textarea>
                                 <div id="pdf_text_json_error" class="invalid-feedback" role="alert"></div>
 
                                 @error('pdf_text')
@@ -600,12 +839,12 @@
 
                     @if(!empty($book->files))
                         <!-- Table of Contents (meta_data) -->
-                        <div class="form-group row">
-                            <label for="meta_data" class="col-md-3 col-form-label text-md-right">
+                        <div class="form-group mb-create-field mb-create-wide">
+                            <label for="meta_data" class="col-form-label">
                                 <div style="margin-bottom: 10px;">{{ __("Auto Meta") }}</div>
                             </label>
 
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 @php
                                 // url for PDFviewer. Ensure the PDF URL is correctly formed
                                     $rfiles=explode(';',$book->rfiles);        
@@ -759,9 +998,7 @@
                                                 // ----- (3) Get PDF text as JSON -----
                                                 let textPages = [];
                                                 for (let i = 1; i <= pdf.numPages; i++) {
-                                                    let page = await pdf.getPage(i);
-                                                    let content = await page.getTextContent();
-                                                    let pageText = content.items.map(item => item.str).join(" ");
+                                                    let pageText = (await window.MBPDFText.extractLines(pdf, i, {operatorHints:false})).join("\n");
                                                     textPages.push({ page: i, text: pageText });
                                                 }
                                                 document.getElementById('pdf_text').value = JSON.stringify(textPages ?? [], null, 2);
@@ -860,17 +1097,16 @@
                             </div>
                         </div>
 
-                        <div class="form-group row">
-                            <label for="meta_info" class="col-md-3 col-form-label text-md-right">
+                        <div class="form-group mb-create-field mb-create-wide">
+                            <label for="meta_info" class="col-form-label">
                                 {{__("Meta Info (AI)")}}
                             </label>
-                            <div class="col-md-7">
+                            <div class="mb-create-control">
                                 <textarea id="meta_info"
                                     class="form-control @error('meta_info') is-invalid @enderror"
                                     name="meta_info"
                                     rows="4"
-                                    autocomplete="off"
-                                    autofocus>{{ $jsonFieldText(old('meta_info', $metaInfoText)) }}</textarea>
+                                    autocomplete="off">{{ $jsonFieldText(old('meta_info', $metaInfoText)) }}</textarea>
                                 <div id="meta_info_json_error" class="invalid-feedback" role="alert"></div>
 
                                 @error('meta_info')
@@ -881,188 +1117,18 @@
                             </div>
                         </div>
                     @endif
-                        <div class="form-group row">
-                            <label for="rdonly_pdf_yn" class="col-md-3 col-form-label text-md-right">{{ __("Readonly PDF") }}</label>
 
-                            <div class="col-md-7">
-                                <span class='form-control border-0'>
-                                  <?PHP                                  
-                                    echo \vwmldbm\code\print_c_yn('rdonly_pdf_yn',$book->rdonly_pdf_yn,null,'RADIO',"");
-                                  ?>
-                                </span>
-                                @error('rdonly_pdf_yn')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label for="rdonly_video_yn" class="col-md-3 col-form-label text-md-right">{{ __("Readonly Video") }}</label>
+</div>
+</section>
 
-                            <div class="col-md-7">
-                                <span class='form-control border-0'>
-                                  <?PHP                                  
-                                    echo \vwmldbm\code\print_c_yn('rdonly_video_yn',$book->rdonly_video_yn,null,'RADIO',"");
-                                  ?>
-                                </span>
-                                @error('rdonly_video_yn')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-
-                        <div class="form-group row">
-                            <label for="e_res_af_login_yn" class="col-md-3 col-form-label text-md-right">{{ __("e-Resource after login") }}</label>
-
-                            <div class="col-md-7">
-                                <span class='form-control border-0'>
-                                  <?PHP                                  
-                                    echo \vwmldbm\code\print_c_yn('e_res_af_login_yn',$book->e_res_af_login_yn,null,'RADIO',"");
-                                  ?>
-                                </span>
-                                @error('e_res_af_login_yn')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-
-                        <div class="form-group row">
-                            <label for="desc" class="col-md-3 col-form-label text-md-right">{{ __("Description") }}</label>
-
-                            <div class="col-md-7">
-                                <textarea id="desc"  class="form-control @error('desc') is-invalid @enderror" name="desc" autocomplete="{{ old('desc') }}" autofocus>
-                                    {{ $book->desc }}
-                                </textarea>
-                                @error('desc')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-
-                        <div class="form-group row">
-                            <label for="url" class="col-md-3 col-form-label text-md-right">{{  __("URL") }}</label>
-
-                            <div class="col-md-7">
-                                <input id="url" type="text" class="form-control @error('url') is-invalid @enderror" name="url" value="{{ $book->url }}">
-
-                                @error('url')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-
-                        <div class="form-group row">
-                            <label for="publisher" class="col-md-3 col-form-label text-md-right">{{ __("Publisher") }}</label>
-
-                            <div class="col-md-7">
-                                <input id="publisher" type="text" class="form-control @error('publisher') is-invalid @enderror" name="publisher" value="{{ $book->publisher }}" autocomplete="{{ old('publisher') }}" autofocus>
-
-                                @error('publisher')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label for="pub_date" class="col-md-3 col-form-label text-md-right">{{ __("Published Date") }}</label>
-
-                            <div class="col-md-7">
-                                <?PHP
-                                    $pub_date="";
-                                    if($book->pub_date) $pub_date=$book->pub_date->format('Y-m-d');
-                                ?>
-                                <input id="pub_date" type="text" autocomplete='off' class="form-control @error('pub_date') is-invalid @enderror" name="pub_date" value="{{ $pub_date }}"  autocomplete="{{ old('pub_date') }}" autofocus>
-                                <script>
-                                    $('#pub_date').datepicker({
-                                        changeMonth: true,
-                                        changeYear: true,
-                                        yearRange:'1600:<?=date('Y')?>',
-                                        showButtonPanel: true,                                        
-                                        dateFormat:"yy-mm-dd",
-                                    });
-                                </script>
-                                @error('pub_date')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label for="isbn" class="col-md-3 col-form-label text-md-right">{{ __("ISBN")  }}</label>
-
-                            <div class="col-md-7">
-                                <input id="isbn" type="text" class="form-control @error('isbn') is-invalid @enderror" name="isbn" value="{{ $book->isbn }}" autocomplete="{{ old('isbn') }}" autofocus>
-
-                                @error('isbn')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-
-                        <div class="form-group row">
-                            <label for="eisbn" class="col-md-3 col-form-label text-md-right">{{ __("eISBN") }}</label>
-
-                            <div class="col-md-7">
-                                <input id="eisbn" type="text" class="form-control @error('eisbn') is-invalid @enderror" name="eisbn" value="{{ $book->eisbn }}" autocomplete="{{ old('eisbn') }}" autofocus>
-
-                                @error('eisbn')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-
-                        <div class="form-group row">
-                            <label for="keywords" class="col-md-3 col-form-label text-md-right">{{ __("Keywords") }}</label>
-
-                            <div class="col-md-7">
-                                <input id="keywords" type="text" class="form-control @error('keywords') is-invalid @enderror" name="keywords" value="{{ $book->keywords }}" autocomplete="{{ old('Keywords') }}" autofocus>
-
-                                @error('keywords')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
-
-                        <div class="form-group row">
-                            <label for="price" class="col-md-3 col-form-label text-md-right">{{ __("Price") }}</label>
-
-                            <div class="col-md-7">
-                                <input id="price" type="text" class="form-control @error('price') is-invalid @enderror" name="price" value="{{ $book->price }}" autocomplete="{{ old('price') }}" autofocus>
-
-                                @error('price')
-                                    <span class="invalid-feedback" role="alert">
-                                        <strong>{{ $message }}</strong>
-                                    </span>
-                                @enderror
-                            </div>
-                        </div>
+<section class="mb-create-section"><div class="mb-create-grid">
 
 
-                        <div class="form-group row">
-                            <label for="cover_image" class="col-md-3 col-form-label text-md-right">{{ __("Cover Image") }}</label>
-                            <div class="col-md-7">
+                        <div class="form-group mb-create-field mb-create-wide">
+                            <label for="cover_image" class="col-form-label">{{ __("Cover Image") }}</label>
+                            <div class="mb-create-control">
                                 @if(!$book->cover_image)
-                                    <input id="cover_image" type="file" class="form-file @error('cover_image') is-invalid @enderror" name="cover_image" value="{{ old('cover_image') }}" autofocus  onChange='check_file(this)'>
+                                    <input id="cover_image" type="file" class="form-file @error('cover_image') is-invalid @enderror" name="cover_image" accept="image/jpeg,image/png" value="{{ old('cover_image') }}"  onChange='check_file(this)'>
                                     @error('cover_image')
                                         <span class="invalid-feedback" role="alert">
                                             <strong>{{ $message }}</strong>
@@ -1108,32 +1174,20 @@
                             </div>
                         </div>
 
-                        <div class="form-group row mb-0">
-                            <div class="col-md-7 offset-md-4">
-                                <button type="button" onClick="check_img_submit()" class="btn btn-primary">
-                                    {{ __('Submit') }}
-                                </button>
-                                &nbsp; 
-                                <button type="button" class="btn btn-success" onClick="window.location='{{config('app.url','/mindbridger')}}/book'">
-                                    {{ __('List') }}
-                                </button>
-                            </div>
-                            <input type='hidden' name="operation">
-                            <input name='file_name' type='hidden'/>
-                            <input name='wise_photo_data' id='wise_photo_data' type='hidden'/>
-                        </div>
 
+</div>
                         @if(!$book->cover_image)
                           <div class="d-flex">
                             <div class="mx-auto container text-center">                                
                                 <center>
-                                <canvas id='photoCanvas' width='300' height='200' style='display:block;'></canvas>
+                                <canvas id='photoCanvas' width='300' height='200' style='display:none;max-width:100%;height:auto;margin:1rem auto;'></canvas>
                                 <script>
                                     var photoCanvas=document.getElementById('photoCanvas');
                                     var phtoImg = new Image();
                                     
                                     function check_img_submit() {
                                         if (!validateBookJson()) return;
+                                        if (document.getElementById('cover_image').files.length && photoCanvas.style.display === 'none') return;
                                         if(document.editForm['openFile[]'].value!='') { // Check if e-resource file was selected
                                             progress_upload('HANDLE_COVER_IMG_TOO'); 
                                             return; 
@@ -1155,13 +1209,16 @@
                                     }
 
                                     function check_file(fobj) {
+                                        photoCanvas.style.display='none';
+                                        document.getElementById('rot_bttn').style.display='none';
+                                        if (!fobj.files.length) { photoCanvas.style.display='none'; document.getElementById('rot_bttn').style.display='none'; document.editForm.file_name.value=''; return; }
                                         if(fobj.files[0].name=='') document.editForm.file_name.value='';
                                         else document.editForm.file_name.value=fobj.files[0].name;
                                         
                                         var f_name_arr = fobj.files[0].name.split('.');
                                         var f_ext = f_name_arr[f_name_arr.length - 1].toLowerCase();
                                         if(f_ext!='jpg' && f_ext!='jpeg' && f_ext!='png') {
-                                            alert('JPG/PNG File only!');
+                                            alert(@json(__('JPG or PNG only!')));
                                             fobj.value='';
                                         }
                                         else pic_load_resize(phtoImg,photoCanvas,<?=$IMG_WIDTH?>);
@@ -1170,8 +1227,9 @@
                                     function pic_load_resize(img,canvas,width) {                                    
                                         var ctx = canvas.getContext("2d");
                                         var fileObj=document.getElementById('cover_image').files[0];
-                                        img.src=URL.createObjectURL(fileObj);
+                                        var objectUrl=URL.createObjectURL(fileObj);
                                         img.onload = function(){
+                                            URL.revokeObjectURL(objectUrl);
                                             var factor=1;
                                             var iw=img.width;
                                             var ih=img.height;
@@ -1180,8 +1238,17 @@
                                             canvas.height=ih*factor;                                        
                                                 
                                             ctx.drawImage(img, 0,0, canvas.width, canvas.height);
+                                            canvas.style.display='block';
                                             document.getElementById('rot_bttn').style.display='';
-                                        }
+                                            rotate.cnt=0;
+                                        };
+                                        img.onerror = function(){
+                                            URL.revokeObjectURL(objectUrl);
+                                            document.editForm.cover_image.value='';
+                                            document.editForm.file_name.value='';
+                                            alert(@json(__('JPG or PNG only!')));
+                                        };
+                                        img.src=objectUrl;
                                         
                                     }
 
@@ -1243,6 +1310,23 @@
                                 }
                             </script>
                         @endif                       
+
+</section>
+                        <div class="mb-create-actions">
+                            <div class="d-flex flex-wrap mb-create-action-group">
+                                <button type="button" onClick="check_img_submit()" class="btn btn-primary">
+                                    {{ __('Submit') }}
+                                </button>
+                                &nbsp; 
+                                <button type="button" class="btn btn-outline-secondary" onClick="window.location='{{config('app.url','/mindbridger')}}/book'">
+                                    {{ __('List') }}
+                                </button>
+                            </div>
+                            <input type='hidden' name="operation">
+                            <input name='file_name' type='hidden'/>
+                            <input name='wise_photo_data' id='wise_photo_data' type='hidden'/>
+                        </div>
+
                     </form>
                 </div>
             </div>
@@ -1253,10 +1337,10 @@
     <table class="table table-striped">
       <tr>
         <th> </th>
-                                        <th>{{__("barcode")}}</th>
-                                <th>{{__("call_no")}}</th>
-                                <th>{{__("location")}}</th>
-                                <th>{{__("c_rstatus")}}</th>
+                                        <th>{{ __("Barcode") }}</th>
+                                <th>{{ __("Call No") }}</th>
+                                <th>{{ __("Location") }}</th>
+                                <th>{{ __("Status") }}</th>
         <th>
             @if($isAdmin)
             <button type='button' class='btn btn-outline-info' onClick="window.location='{{config('app.url','/mindbridger')}}/book_copy/create/{{$book->id}}'">
@@ -1289,4 +1373,67 @@
     </table>
 </div>
 <br><br>
+<style>
+.mb-create-book { padding-top: 1.5rem; padding-bottom: 2rem; color: #243649; }
+.mb-create-book .mb-create-card { background: #f5f8fb; border: 1px solid #dce5ed; border-radius: 13px; box-shadow: 0 6px 22px rgba(35,58,80,.07); overflow: hidden; }
+.mb-create-book .mb-create-title { font-size: 1.35rem; font-weight: 650; color: #29455e; margin:0; padding: 1.15rem 1.5rem; background: #fff; border-bottom: 1px solid #dce5ed; }
+.mb-create-book .card-body { padding: 1.25rem; }
+.mb-create-quota { color:#31566c; background:#e9f3f6; border:1px solid #d2e5eb; padding:.9rem 1rem; border-radius:9px; margin-bottom:1rem; font-size:.88rem; }
+.mb-create-quota-track { height:7px; background:#cddfe6; overflow:hidden; border-radius:4px; margin-top:.7rem; }
+.mb-create-quota-track > div { height:100%; background:#458b9e; border-radius:4px; }
+.mb-create-section { background:#fff; border:1px solid #dce5ed; border-radius:10px; padding:1.15rem; margin:0 0 1rem; }
+.mb-create-section h2 { font-size:1.06rem; font-weight:650; color:#29455e; margin:0 0 .9rem; padding-bottom:.7rem; border-bottom:1px solid #e6edf3; }
+.mb-create-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:1.1rem; row-gap:.85rem; }
+.mb-create-field { min-width:0; margin:0; }
+.mb-create-wide { grid-column:1/-1; }
+.mb-create-field .col-form-label { padding:0 0 .35rem; font-weight:600; font-size:.91rem; }
+.mb-create-control { min-width:0; }
+.mb-create-control .form-control { border:1px solid #cdd9e3; border-radius:7px; min-height:42px; background-color:#fff; }
+.mb-create-control .form-control[readonly] { background:#edf2f6; color:#647381; }
+.mb-create-control .form-control:focus { border-color:#6b9aaf; box-shadow:0 0 0 3px rgba(69,139,158,.15); }
+.mb-create-options { display:flex; gap:.6rem; flex-wrap:wrap; }
+.mb-create-option { border:1px solid #dce5ed; background:#f7f9fb; border-radius:7px; display:flex; align-items:center; gap:.4rem; padding:.55rem .85rem; margin:0; cursor:pointer; }
+.mb-create-actions { padding:.25rem 0 0; }
+.mb-create-action-group { gap:.6rem; justify-content:flex-end; }
+.mb-create-action-group .btn { min-width:110px; border-radius:7px; padding:.55rem 1.1rem; }
+@media(max-width:767px) {
+  .mb-create-book { padding-top:.75rem; }
+  .mb-create-book .card-body { padding:.75rem; }
+  .mb-create-section { padding:.85rem; }
+  .mb-create-grid { grid-template-columns:minmax(0,1fr); }
+}
+
+.mb-edit-book .mb-edit-section-header {display:flex;align-items:flex-start;justify-content:space-between;gap:.7rem;flex-wrap:wrap;margin-bottom:.85rem;border-bottom:1px solid #e6edf3;padding-bottom:.65rem;}
+.mb-edit-book .mb-edit-section-header h2 {border:0;margin:0;padding:0;}
+.mb-edit-book textarea { min-height:95px; resize:vertical; }
+.mb-edit-book .mb-create-control img { max-width:100%; object-fit:contain; }
+.mb-edit-book #fileList { overflow-wrap:anywhere; }
+.mb-edit-book .mb-create-control .progress { min-height:24px; }
+</style>
+<script>
+$(function () {
+    $('.mb-edit-book select').each(function () {
+        var option = this.options[0];
+        if (option && /^\s*--\s*Select\s*--\s*$/i.test(option.text)) option.text = @json(__('Select'));
+    });
+});
+</script>
+<style>
+/* MindBridger show-book action styles v2 */
+.mb-edit-book .mb-create-title {
+    display:flex;align-items:center;justify-content:space-between;
+    gap:.85rem;flex-wrap:wrap;
+}
+.mb-edit-book .mb-edit-view-link {
+    display:inline-flex;align-items:center;justify-content:center;gap:.65rem;
+    min-height:54px;padding:.5rem 1rem;border:1px solid #cfdae4;
+    background:#edf4f8;border-radius:9px;color:#29455e;
+    font-size:1rem;font-weight:650;text-decoration:none!important;
+}
+.mb-edit-book .mb-edit-view-icon {font-size:32px;line-height:1;color:#237b91;}
+.mb-edit-book .mb-edit-view-link:hover,.mb-edit-book .mb-edit-view-link:focus {
+    background:#dceaf3;color:#203b52;
+}
+.mb-edit-book .mb-edit-view-link:focus-visible {outline:2px solid #55748e;outline-offset:2px;}
+</style>
 @endsection
