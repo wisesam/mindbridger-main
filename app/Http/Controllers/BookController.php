@@ -11,6 +11,7 @@ use App\Models\Book_copy;
 use App\Models\BookTextMeta;
 use App\Models\User; 
 use App\Models\ReadingHistory;
+use App\Support\ReadingHistorySource;
 use Illuminate\Support\Facades\DB; // transactions for related database writes
 
 require_once(config('app.root2')."/vwmldbm/config.php");
@@ -276,7 +277,7 @@ class BookController extends Controller
         // Reading History
         // From Book view normal users click start reading button
         $readingHistory = null;
-        if($request->input('reading_action') == "START_READING") {
+        if($request->input('reading_action') == "START_READING" && Auth::check() && $book->canReadEresource() && ReadingHistorySource::pdfExists($book)) {
             $readingHistory = ReadingHistory::firstOrCreate(
                 [
                     'inst'    => session('lib_inst'),
@@ -302,8 +303,7 @@ class BookController extends Controller
             && Auth::check()
             && !Auth::user()->isAdmin()
             && $readingHistory
-            && (string) $readingHistory->user_id === (string) Auth::user()->id
-            && $book->canReadEresource()) {
+            && (string) $readingHistory->user_id === (string) Auth::user()->id) {
             return redirect()->route('reading.history.show', ['book' => $book->id]);
         }
 
@@ -331,6 +331,7 @@ class BookController extends Controller
             ->where('user_id', Auth::user()->id)
             ->where('book_id', $book->id)
             ->firstOrFail();
+        abort_if(ReadingHistorySource::reason($book, $history) !== null, 409, 'This reading history is archived.');
 
         $idx = (int) $validated['idx'];
         $sections = $history->historyData;
@@ -444,6 +445,7 @@ class BookController extends Controller
         }
 
         $isbn_error=false;
+        $mbReadingSourceRemoved = false;
 
 
         
@@ -585,6 +587,14 @@ class BookController extends Controller
             $new_files=$wlibrary_book->get_new_files($request->input('del_file'));
             $new_rfiles=$wlibrary_book->get_new_rfiles($rfile);
 
+            // Reading ToC sections refer to the first stored PDF. Archive all
+            // existing reader histories before that source is removed.
+            abort_unless(is_string($rfile) && $rfile !== ''
+                && in_array($rfile, ReadingHistorySource::files($book->rfiles), true), 422);
+            if ($rfile === ReadingHistorySource::firstFile($book)) {
+                ReadingHistorySource::retire($book);
+                $mbReadingSourceRemoved = true;
+            }
             Storage::delete('ebook/'.session('lib_inst').'/'.$book->rid."/".$rfile);
 
             $wlibrary_book->update('files',$new_files); 
@@ -650,8 +660,10 @@ class BookController extends Controller
         $book->c_grade=$request->input('c_grade');  
         $book->c_category=$request->input('c_category');  
         $book->c_category2=$request->input('c_category2');  
-        $book->toc=$request->input('toc');
-        $book->auto_toc=$request->input('auto_toc');
+        // The edit form still contains the removed PDF's ToC. Do not save it back.
+        // ReadingHistory.historyData is intentionally preserved by retire().
+        $book->toc = $mbReadingSourceRemoved ? null : $request->input('toc');
+        $book->auto_toc = $mbReadingSourceRemoved ? null : $request->input('auto_toc');
         $book->meta_data=$request->input('meta_data');
         
         if($request->input('file_name')){
@@ -824,6 +836,11 @@ class BookController extends Controller
         $f_diff=count($rfiles)-count($files);
 
         if($f_diff) { // files mismatch!
+            if ($f_diff > 0 && ReadingHistorySource::firstFile($book)) {
+                ReadingHistorySource::retire($book);
+                $book->toc = null;
+                $book->auto_toc = null;
+            }
             echo "<font color=gray>File mismatch resolving($f_diff)..</font>";
 
             for($i=0;$i<$f_diff;$i++){                

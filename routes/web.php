@@ -17,6 +17,7 @@ use App\Http\Controllers\BookTextMetaController;
 use App\Http\Controllers\ReadingHistoryController;
 use App\Http\Controllers\BookEbookUploadController;
 use App\Http\Controllers\BookEbookReadController;
+use App\Http\Controllers\ReadingHistoryArchiveController;
 
 /*
 |--------------------------------------------------------------------------
@@ -156,8 +157,14 @@ Route::middleware(['auth'])->group(function () {
 Route::post('reading_history/{book}/section/ai', [ReadingHistoryController::class, 'section_ai_explain'])->middleware('throttle:10,1')->name('reading_history.section_ai');
 
 Route::middleware(['auth'])->group(function () {
-    Route::get('/reading_history/{book}', [ReadingHistoryController::class, 'show'])
+    Route::get('/reading_history/{book}',
+        [ReadingHistoryArchiveController::class, 'show'])
         ->name('reading.history.show');
+
+    Route::delete('/reading_history/{book}/archive',
+        [ReadingHistoryArchiveController::class, 'destroy'])
+        ->middleware('auth')
+        ->name('reading_history.archive.destroy');
 });
 
 

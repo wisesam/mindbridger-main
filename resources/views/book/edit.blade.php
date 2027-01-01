@@ -489,7 +489,14 @@
 
                                     function del_file_func(val) {
                                         if (!validateBookJson()) return;
-                                        if(confirm("{{__("Would you like to delete?")}} "+val)) {
+                                        const filename = String(val);
+                                        let message = @json(__('Are you sure you want to delete this file?')) + "\n" + filename;
+                                        // PDF deletion can archive histories tied to the reading source.
+                                        if (/\.pdf$/i.test(filename.trim())) {
+                                            message += "\n\n" + @json(__('Deleting this PDF may affect existing reading histories. Readers whose histories use this PDF will have their histories archived. They can still view saved progress and notes but cannot open PDF sections from those histories.'));
+                                            message += "\n\n" + @json(__('If this is the main PDF then the current table of contents will also be cleared.'));
+                                        }
+                                        if (window.confirm(message)) {
                                             document.editForm.del_file.value=val;
                                             document.editForm.operation.value='DEL_FILE';
                                             document.editForm.submit();
@@ -536,7 +543,7 @@
                                     name="auto_toc"
                                     rows="4"
                                     autocomplete="off"
-                                    autofocus>{{ $jsonFieldText(old('auto_toc', $book->getRawOriginal('auto_toc') ?? '[]')) }}</textarea>
+                                    autofocus>{{ $jsonFieldText(old('auto_toc', $book->getRawOriginal('auto_toc') ?? '')) }}</textarea>
                                 <div id="auto_toc_json_error" class="invalid-feedback" role="alert"></div>
                                 @error('auto_toc')
                                     <span class="invalid-feedback" role="alert">
@@ -817,7 +824,8 @@
                                                         'Content-Type': 'application/json',
                                                         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
                                                     },
-                                                    body: JSON.stringify({ pdf_text: sample })
+                                                    // Send the sample as JSON text for compatibility with legacy PHP controllers.
+                                                    body: JSON.stringify({ pdf_text: JSON.stringify(sample) })
                                                 });
 
                                                 // Read the controller's diagnostic instead of discarding it.

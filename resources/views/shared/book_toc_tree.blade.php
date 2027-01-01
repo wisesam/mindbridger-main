@@ -1,6 +1,7 @@
 @php
     // Build a genuine hierarchy from the flat, ordered ToC. The original idx
     // stays unchanged for reading status, PDF ranges, and resume storage.
+    $mbTocArchived = $mbTocArchived ?? false;
     $mbTreeInput = is_array($mbTocSource) ? $mbTocSource : (json_decode((string) $mbTocSource, true) ?: []);
     if (!is_array($mbTreeInput)) $mbTreeInput = [];
     $mbTreeNodes = [];
@@ -28,6 +29,7 @@
             'start_time' => $mbTocHistory ? ($mbEntry['start_time'] ?? '') : '',
             'end_time' => $mbTocHistory ? ($mbEntry['end_time'] ?? '') : '',
             'summary' => $mbTocHistory && !empty($mbEntry['summary']),
+            'summary_text' => $mbTocHistory ? ($mbEntry['summary'] ?? null) : null,
             'children' => [],
         ];
 
@@ -44,6 +46,18 @@
             $mbTreeNodes[$mbParent]['children'][] = $mbNodeId;
         }
         $mbTreeStack[] = $mbNodeId;
+    }
+
+    // Calculate actual descendant depth, not the numeric level label.
+    // A group with children AND grandchildren is a navigation heading only.
+    // Reverse insertion order guarantees children were calculated first.
+    foreach (array_reverse(array_keys($mbTreeNodes)) as $mbDepthNodeId) {
+        $mbDepth = 0;
+        foreach ($mbTreeNodes[$mbDepthNodeId]['children'] as $mbDepthChildId) {
+            $mbDepth = max($mbDepth, 1 + $mbTreeNodes[$mbDepthChildId]['descendant_depth']);
+        }
+        $mbTreeNodes[$mbDepthNodeId]['descendant_depth'] = $mbDepth;
+        $mbTreeNodes[$mbDepthNodeId]['navigation_only'] = $mbDepth >= 2;
     }
 
     // A read/active node and its ancestors are expanded, as is the saved

@@ -14,6 +14,10 @@
     $canManageBook = Auth::check() && Auth::user()->canManageBook($book);
     $isEresource = ($book->files ? true : false);
     $canReadEresource = $book->canReadEresource();
+    $mbBookHistoryArchived = isset($readingHistory) && Auth::check()
+        && (string) $readingHistory->user_id === (string) Auth::user()->id
+        && \App\Support\ReadingHistorySource::reason($book, $readingHistory) !== null;
+
 
  // if the normal user logged in, and has reading history use it otherwise use book's auto_toc
     $tocOrigin = null; // ToC(Table of Contents) from either book or reading history
@@ -87,6 +91,23 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
   var viewerBase = @json(config('app.url') . '/lib/pdf.js/web/');
 
   function buildViewerUrl(rf, rid, start, end) {
+    const firstPage = Number(start);
+    const lastPage = Number(end);
+    // The file endpoint caps server-side excerpt generation at 250 pages.
+    // For larger sections, request the authorized original PDF and jump to
+    // its physical starting page. The selected ToC range stays in modal data.
+    if (Number.isInteger(firstPage) && Number.isInteger(lastPage) &&
+        firstPage > 0 && lastPage - firstPage + 1 > 250) {
+      const fileUrl = new URL(@json(route('book.ebooks.file')), window.location.href);
+      fileUrl.searchParams.set('rid', String(rid));
+      fileUrl.searchParams.set('rf', String(rf));
+      // Supply both the standard PDF.js file URL and the legacy viewer parameters.
+      const viewerQuery = new URLSearchParams({
+        file: fileUrl.href, rf: String(rf), rid: String(rid), start: '0', end: '0'
+      });
+      return viewerBase + '?' + viewerQuery.toString() + '#page=' + firstPage;
+    }
+
     // If you need to pass the actual PDF file, set ?file=<encoded-pdf-url>
     // Your app seems to use rf/rid to resolve the file server-side.
     var q = '?file='
@@ -450,10 +471,13 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
                         </small>
                     </div>
 
-                    @if($isEresource)
+                    @if($isEresource || !empty($readingHistory))
+                      @if($mbBookHistoryArchived)
+                        <span class="badge badge-warning">{{ __('Archived Reading History') }}</span>
+                      @endif
                       <label>
                         @php
-                            if(empty($readingHistory) || $readingHistory->startable()) {
+                            if(!$mbBookHistoryArchived && $canReadEresource && \App\Support\ReadingHistorySource::pdfExists($book) && (empty($readingHistory) || $readingHistory->startable())) {
                                 $sButtonDisplay="inline";
                                 $sButtonEnalbed = "";
                             }
@@ -757,6 +781,8 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
             @endif
 
             
+            @include('shared.book_reading_progress', ['mbProgressArchived' => $mbBookHistoryArchived])
+
             <!-- ToC Display: Accordion -->
             <?php
                 $userToC = !empty($tocOrigin) ? true : false; // whether ToC data exists from user's reading history

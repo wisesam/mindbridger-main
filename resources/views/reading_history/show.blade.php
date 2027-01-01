@@ -2,6 +2,10 @@
     $isAdmin = (Auth::check() && Auth::user()->isAdmin()) ? true : false;
     $perm['R'] ='Y'; // Read permission
     $isEresource = ($book->files ? true : false);
+    $mbArchiveReason = $mbArchiveReason ?? (isset($readingHistory)
+        ? \App\Support\ReadingHistorySource::reason($book, $readingHistory) : null);
+    $mbArchived = $mbArchiveReason !== null;
+
     
     // if the normal user logged in, and has reading history use it otherwise use book's auto_toc
     $tocOrigin = null; // ToC(Table of Contents) from either book or reading history
@@ -18,12 +22,18 @@
         $historyTocMode = true;
     }
 
+    if ($mbArchived && isset($readingHistory)) {
+        $tocOrigin = $readingHistory->historyData;
+        $historyTocMode = true;
+        $bookTocMode = false;
+    }
+
     // The User model uses email as its authentication key. ReadingHistory.user_id
     // stores users.id, so Auth::id() must not be used for this comparison.
     $mbRememberToc = $historyTocMode && isset($readingHistory)
         && (string) $readingHistory->user_id === (string) Auth::user()->id;
     $mbResumeIdx = null;
-    $mbPositionUrl = $mbRememberToc ? route('reading_history.position', ['book' => $book->id]) : null;
+    $mbPositionUrl = $mbRememberToc && !$mbArchived ? route('reading_history.position', ['book' => $book->id]) : null;
     if ($mbRememberToc) {
         $mbSavedIdx = $readingHistory->last_toc_idx;
         $mbLatestActivity = '';
@@ -95,6 +105,24 @@ $readerManagedLang = \vwmldbm\code\manage_lang($readerCurrentLocale, 'ccode');
 <link rel="stylesheet" href="{{ auto_asset('css/book.css') }}">
 
 <style>
+/* Quiet navigation action, distinct from reading status and completion buttons. */
+.book-header .btn.mb-back-to-book {
+    background-color: #e4ebf0;
+    border-color: #a7b7c5;
+    color: #344b60;
+    text-decoration: none;
+}
+.book-header .btn.mb-back-to-book:hover,
+.book-header .btn.mb-back-to-book:focus {
+    background-color: #d5e0e9;
+    border-color: #839aaf;
+    color: #263c50;
+    text-decoration: none;
+}
+.book-header .btn.mb-back-to-book:focus-visible {
+    outline: 2px solid #55748e;
+    outline-offset: 2px;
+}
 .reading-title {
     font-family: 'Georgia', 'Times New Roman', serif; /* elegant serif font */
     font-size: 1.2rem;
@@ -223,6 +251,23 @@ a.badge.badge-olive:focus {
   var viewerBase = @json(config('app.url') . '/lib/pdf.js/web/');
 
   function buildViewerUrl(rf, rid, start, end) {
+    const firstPage = Number(start);
+    const lastPage = Number(end);
+    // The file endpoint caps server-side excerpt generation at 250 pages.
+    // For larger sections, request the authorized original PDF and jump to
+    // its physical starting page. The selected ToC range stays in modal data.
+    if (Number.isInteger(firstPage) && Number.isInteger(lastPage) &&
+        firstPage > 0 && lastPage - firstPage + 1 > 250) {
+      const fileUrl = new URL(@json(route('book.ebooks.file')), window.location.href);
+      fileUrl.searchParams.set('rid', String(rid));
+      fileUrl.searchParams.set('rf', String(rf));
+      // Supply both the standard PDF.js file URL and the legacy viewer parameters.
+      const viewerQuery = new URLSearchParams({
+        file: fileUrl.href, rf: String(rf), rid: String(rid), start: '0', end: '0'
+      });
+      return viewerBase + '?' + viewerQuery.toString() + '#page=' + firstPage;
+    }
+
     // If you need to pass the actual PDF file, set ?file=<encoded-pdf-url>
     // Your app seems to use rf/rid to resolve the file server-side.
     var q = '?file='
@@ -307,7 +352,7 @@ a.badge.badge-olive:focus {
   }
 
   function mbSaveResume(button) {
-    if (!mbTocEntries().includes(button)) return;
+    if (!mbPositionUrl || !mbTocEntries().includes(button)) return;
     mbMarkResume(button);
     const idx = Number(button.dataset.idx);
     if (!Number.isInteger(idx) || idx < 0) return;
@@ -362,6 +407,9 @@ a.badge.badge-olive:focus {
   }
 
   function goToPage(button) {
+    @if($mbArchived)
+    return;
+    @endif
     if (mbStatusPending) return;
     mbActiveTocButton = button;
     @if($mbRememberToc)
@@ -595,6 +643,9 @@ a.badge.badge-olive:focus {
           return;
         }
         mbApplySectionStatus(idx, section);
+        if (typeof window.mbRefreshReadingProgress === 'function') {
+          window.mbRefreshReadingProgress(history, response.history.status);
+        }
       },
       error: function (xhr) {
         console.error(xhr.responseText);
@@ -622,6 +673,11 @@ a.badge.badge-olive:focus {
       window.addEventListener(type, markInteraction, {once: true, passive: true});
     });
 
+    function groupRow(idx) {
+      return Array.from(document.querySelectorAll('#tocAccordion [data-mb-toc-group="1"]'))
+        .find(row => row.dataset.mbTocRowIdx === String(idx)) || null;
+    }
+
     function restore() {
       if (initialized) return;
       initialized = true;
@@ -629,6 +685,13 @@ a.badge.badge-olive:focus {
       if (explicitIdx !== null) {
         const button = mbTocEntries().find(b => b.dataset.idx === explicitIdx);
         if (button) { goToPage(button); return; }
+        const heading = groupRow(explicitIdx);
+        if (heading) {
+          afterLayout(() => {
+            if (!userInteracted && !mbActiveTocButton) heading.scrollIntoView({block:'center'});
+          });
+          return;
+        }
       }
 
       @if($mbRememberToc)
@@ -638,6 +701,12 @@ a.badge.badge-olive:focus {
       if (resumeTarget) {
         afterLayout(() => {
           if (!userInteracted && !mbActiveTocButton) mbMarkResume(resumeTarget, true);
+        });
+      } else {
+        // Legacy last-opened rows may now be headings only.
+        const heading = groupRow(savedIdx);
+        if (heading) afterLayout(() => {
+          if (!userInteracted && !mbActiveTocButton) heading.scrollIntoView({block:'center'});
         });
       }
       @endif
@@ -823,7 +892,17 @@ a.badge.badge-olive:focus {
 
                 @if(Auth::check() && !$isAdmin)
                     <!-- Reading Time Information -->
-                    @if($isEresource)
+                    @if($mbArchived)
+                      <a href="{{ route('book.show', ['book' => $book->id]) }}" class="btn btn-sm mb-back-to-book ml-2">{{ __('Back to Book Main Page') }}</a>
+                      <form method="POST" action="{{ route('reading_history.archive.destroy', ['book' => $book->id]) }}" class="d-inline ml-2"
+                            data-confirm="{{ __('Permanently delete your saved reading history, including its notes and progress?') }}"
+                            onsubmit="return confirm(this.dataset.confirm);">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="btn btn-sm btn-outline-danger">{{ __('Delete Reading History') }}</button>
+                      </form>
+                    @endif
+                    @if($isEresource && !$mbArchived)
                       <label>
                         @php
                             if(empty($readingHistory) || $readingHistory->startable()) {
@@ -871,11 +950,9 @@ a.badge.badge-olive:focus {
                     
                       <!-- My Reading History Button and Modal -->
                       <label>
-                        <a href="{{ route('book.show', ['book' => $book->id]) }}" class="resource-link">
-                            <button type="button" id="myReadingButton"
-                                class="btn btn-sm btn-primary ml-2" style="background-color: #F0F; color: #fff;">
-                                {{ __('Back to Book Main Page') }}
-                            </button>
+                        <a href="{{ route('book.show', ['book' => $book->id]) }}" id="myReadingButton"
+                           class="btn btn-sm mb-back-to-book ml-2">
+                            {{ __('Back to Book Main Page') }}
                         </a>
                       </label>
 
@@ -1164,6 +1241,21 @@ a.badge.badge-olive:focus {
             <div class="d-flex justify-content-center">
                 <h2 class="reading-title mb-4">{{__("My Reading History")}}</h2>
             </div>
+            @if($mbArchived)
+                <div class="alert alert-warning" role="status">
+                    <strong>{{ __('Archived Reading History') }}</strong>
+                    <div>
+                        @if($mbArchiveReason === 'removed_or_replaced' || $mbArchiveReason === 'toc_changed')
+                            {{ __('The original e-book was removed or replaced, or its table of contents changed.') }}
+                        @else
+                            {{ __('The original e-book is currently unavailable.') }}
+                        @endif
+                        {{ __('Your saved table of contents, reading progress and notes are still available below. PDF sections cannot be opened from this history.') }}
+                    </div>
+                    <small>{{ __('You may keep this history or delete it and start a new reading history from the current book, if available.') }}</small>
+                </div>
+            @endif
+
             <div class="form-group row">
                 <label for="title" class="col-md-3 col-form-label text-md-right font-weight-bold">{{ __("Title") }}</label>
 
@@ -1180,12 +1272,18 @@ a.badge.badge-olive:focus {
                 </div>
             </div>
 
+            @include('shared.book_reading_progress', ['mbProgressArchived' => $mbArchived, 'mbProgressHistoryView' => true])
+
             <!-- ToC Display: Accordion -->
             <?php
                 $userToC = !empty($tocOrigin) ? true : false; // whether ToC data exists from user's reading history
                 $bookToC = !empty($book->auto_toc) ? true : false; 
 
-                $theToC = $userToC ? $tocOrigin : ($bookToC ? $book->auto_toc : null);
+                $theToC = $mbArchived ? ($readingHistory->historyData ?? []) : ($userToC ? $tocOrigin : ($bookToC ? $book->auto_toc : null));
+                if ($mbArchived) {
+                    $userToC = !empty($theToC);
+                    $bookToC = false;
+                }
             ?>
 
             @if($userToC || $bookToC)
@@ -1271,13 +1369,22 @@ a.badge.badge-olive:focus {
                         @include('shared.book_toc_tree', [
                             'mbTocSource' => $theToC,
                             'mbTocHistory' => $historyTocMode,
-                            'mbTocResume' => $mbResumeIdx ?? null
+                            'mbTocResume' => $mbResumeIdx ?? null,
+                            'mbTocArchived' => $mbArchived
                         ])
                     </div>
+                    @if($mbArchived)
+                    <script>
+                        document.addEventListener('DOMContentLoaded', function () {
+                            const row = document.querySelector('#tocAccordion .mb-resume-row');
+                            if (row) requestAnimationFrame(() => row.scrollIntoView({block:'center'}));
+                        }, {once:true});
+                    </script>
+                    @endif
 
                 </div>
 
-                @elseif(!empty($book->auto_toc))
+                @elseif(!$mbArchived && !empty($book->auto_toc))
                 
                 <?php // if there is ToC data of book?>
                 <div class="form-group row">
@@ -1300,7 +1407,7 @@ a.badge.badge-olive:focus {
             @endif
             <!-- End ToC Display: Accordion -->                          
 
-            @if($isEresource)                
+            @if($isEresource && !$mbArchived)                
                 <div class="form-group row">
                     <label for="e-Resources" class="col-md-3 col-form-label text-md-right font-weight-bold">
                         {{ __('e-Resources') }}                               
@@ -1793,6 +1900,7 @@ a.badge.badge-olive:focus {
   const pdfPanel = document.getElementById('mbPdfPanel');
   if (!viewer || !pdfPanel) return;
   const readerModal = document.getElementById('bilingualReaderModal');
+  if (!readerModal) return;
   const controls = ['mbPdfTab','mbTextTab'].map(id => document.getElementById(id));
   const languageSlot = document.getElementById('mbTabLanguage');
   const note = document.createElement('p');
