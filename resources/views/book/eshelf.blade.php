@@ -51,7 +51,7 @@
                 ->where('user_id', $currentUser->id)
                 ->whereIn('book_id', $visibleBookIds)
                 ->orderByDesc('id')
-                ->get(['id', 'book_id', 'status', 'historyData'])
+                ->get(['id', 'book_id', 'status', 'historyData', 'source_retired_at'])
                 ->unique('book_id')->keyBy('book_id');
         }
     }
@@ -178,29 +178,32 @@
                                             else echo $b->title;
                                             ?>
                                         </a>
-                                        @if($showReadingStatus && $b->canReadEresource())
+                                        @if($showReadingStatus)
                                             @php
                                                 $personalHistory = $readingStatusByBook->get($b->id);
+                                                $canReadBook = $b->canReadEresource();
+                                                // Do not relabel an archived snapshot as progress on the replacement PDF.
+                                                $archivedHistory = $personalHistory && (
+                                                    $personalHistory->source_retired_at !== null ||
+                                                    !$canReadBook ||
+                                                    \App\Support\ReadingHistorySource::reason($b, $personalHistory) !== null
+                                                );
                                                 $overallStatus = $personalHistory->status ?? 'none';
-                                                $sections = $personalHistory->historyData ?? [];
-                                                if (is_string($sections)) $sections = json_decode($sections, true) ?: [];
-                                                $totalSections = $doneSections = $activeSections = 0;
-                                                foreach (is_array($sections) ? $sections : [] as $section) {
-                                                    if (!is_array($section)) continue;
-                                                    $start = (int) ($section['start'] ?? $section['page'] ?? 0);
-                                                    $end = (int) ($section['end'] ?? $section['page'] ?? $start);
-                                                    if ($start < 1 || $end < $start) continue;
-                                                    $totalSections++;
-                                                    if (($section['status'] ?? '') === 'completed') $doneSections++;
-                                                    elseif (($section['status'] ?? '') === 'in_progress') $activeSections++;
-                                                }
-                                                if ($overallStatus === 'completed') {
+                                                $readingProgress = \App\Support\ReadingProgress::calculate(
+                                                    $personalHistory->historyData ?? null,
+                                                    $archivedHistory ? null : $b->auto_toc,
+                                                    $overallStatus
+                                                );
+                                                if ($archivedHistory) {
+                                                    $readingLabel = __('Archived Reading History');
+                                                    $readingClass = 'badge-secondary';
+                                                } elseif ($overallStatus === 'completed' || $readingProgress['percent'] === 100) {
                                                     $readingLabel = __('Finished');
-                                                    $readingClass = 'badge-success';
+                                                    $readingClass = 'mb-reading-finished';
                                                 } elseif ($overallStatus === 'suspended') {
                                                     $readingLabel = __('Paused');
                                                     $readingClass = 'badge-secondary';
-                                                } elseif ($overallStatus === 'in_progress' || $doneSections || $activeSections) {
+                                                } elseif ($overallStatus === 'in_progress' || $readingProgress['has_activity']) {
                                                     $readingLabel = __('In Progress');
                                                     $readingClass = 'badge-warning';
                                                 } else {
@@ -208,17 +211,22 @@
                                                     $readingClass = 'badge-light text-muted';
                                                 }
                                             @endphp
-                                            <div class="mt-1 mb-book-reading-status">
-                                                <span class="badge {{ $readingClass }}">{{ $readingLabel }}</span>
-                                                @if($totalSections > 0 && ($doneSections > 0 || $activeSections > 0 || $overallStatus !== 'none'))
-                                                    <small class="text-muted d-block">
-                                                        {{ $doneSections }}/{{ $totalSections }} {{ __('Sections completed') }}
-                                                        @if($activeSections > 0)
-                                                            · {{ $activeSections }} {{ __('Reading..') }}
-                                                        @endif
-                                                    </small>
-                                                @endif
-                                            </div>
+                                            @if($canReadBook || $personalHistory)
+                                                <div class="mt-1 mb-book-reading-status">
+                                                    <span class="badge {{ $readingClass }}">{{ $readingLabel }}</span>
+                                                    @if($readingProgress['percent'] !== null)
+                                                        <div class="d-flex align-items-center mt-1" style="gap:.4rem; max-width: 175px;">
+                                                            <div class="mb-eshelf-progress-track"
+                                                                 role="progressbar" aria-label="{{ __('Reading progress') }}"
+                                                                 aria-valuenow="{{ $readingProgress['percent'] }}" aria-valuemin="0" aria-valuemax="100">
+                                                                <div class="mb-eshelf-progress-fill"
+                                                                     style="width:{{ $readingProgress['percent'] }}%; background-color:{{ $archivedHistory ? '#85929e' : ($readingProgress['percent'] === 100 ? '#38865c' : '#43899a') }};"></div>
+                                                            </div>
+                                                            <small class="font-weight-bold text-muted" title="{{ __('Reading progress') }}{{ $readingProgress['total_pages'] > 0 ? ': ' . $readingProgress['completed_pages'] . '/' . $readingProgress['total_pages'] . ' ' . __('Pages completed') : '' }}">{{ $readingProgress['percent'] }}%</small>
+                                                        </div>
+                                                    @endif
+                                                </div>
+                                            @endif
                                         @endif
                                     </td>                        
                                     
@@ -381,6 +389,26 @@
 </script>
 
 <style>
+
+    .mb-book-reading-status .mb-reading-finished {
+        background-color: #52658a;
+        color: #fff;
+    }
+    .mb-eshelf-progress-track {
+        display: block;
+        flex: 1 1 auto;
+        min-width: 40px;
+        height: 8px;
+        background: #e4ebf0;
+        border: 1px solid #cad6df;
+        border-radius: 5px;
+        overflow: hidden;
+    }
+    .mb-eshelf-progress-fill {
+        display: block;
+        height: 100%;
+        border-radius: 4px;
+    }
     .eshelf-container {
         background: #f8f9fa;
         min-height: 100vh;
